@@ -21,6 +21,10 @@ public interface ConfigStore {
         PublishResult write(WriteRequest request);
     }
 
+    interface EnvironmentResolver extends ConfigStore {
+        PortalEnvironment resolveEnvironment(Location location);
+    }
+
     interface ItemReadable extends ConfigStore {
         ItemReadResult readItem(ItemReadRequest request);
     }

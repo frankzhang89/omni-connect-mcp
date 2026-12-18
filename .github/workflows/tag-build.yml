@@ -1,4 +1,5 @@
 name: Build tagged version
+run-name: Release ${{ github.ref_name }}
 
 on:
   push:
@@ -76,6 +77,26 @@ jobs:
           RELEASE_VERSION: ${{ github.ref_name }}
         run: |
           python3 scripts/publish_release.py "$RELEASE_VERSION" --notes-file "$RUNNER_TEMP/release-notes.md"
+
+      - name: Verify published release and both platform archives
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_VERSION: ${{ github.ref_name }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$RELEASE_VERSION" > "$RUNNER_TEMP/release.json"
+          jq -e --arg tag "$RELEASE_VERSION" '
+            .tag_name == $tag and .draft == false and .published_at != null
+          ' "$RUNNER_TEMP/release.json"
+          for suffix in windows.zip linux.tar.gz; do
+            file="omni-connect-mcp-$RELEASE_VERSION-$suffix"
+            size=$(stat -c %s "target/dist/$file")
+            digest="sha256:$(sha256sum "target/dist/$file" | cut -d' ' -f1)"
+            jq -e --arg name "$file" --argjson size "$size" --arg digest "$digest" '
+              any(.assets[]; .name == $name and .state == "uploaded" and
+                  .size == $size and .size > 0 and (.digest == null or .digest == $digest))
+            ' "$RUNNER_TEMP/release.json"
+            echo "- $file ($size bytes, $digest)" >> "$GITHUB_STEP_SUMMARY"
+          done
 
       - name: Upload failure diagnostics
         if: failure()

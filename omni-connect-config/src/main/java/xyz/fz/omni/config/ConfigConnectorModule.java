@@ -75,18 +75,38 @@ public final class ConfigConnectorModule implements ConnectorModule {
     }
 
     private Map<String, Object> installApollo(Apollo settings, boolean probe, String source) {
-        required(settings.meta(), "meta");
+        if (!settings.hasMeta() && !settings.hasPortal()) {
+            throw new MigrationException(MigrationException.Code.INVALID_ARGUMENT,
+                    "Provide meta or portalUrl");
+        }
         required(settings.appId(), "appId");
         var props = new MigrationProperties(new From(settings), initial.to(), initial.http());
         var http = new HttpTransport(props);
         try {
             var store = new ApolloConfigStore(http, props, formats);
             var tools = specs(props, List.of(store), "apollo_");
-            if (probe)
-                new ConfigService(props, formats, List.of(store))
-                        .apolloRead(null, null, null, null);
-            return registry.activate(
-                    "apollo", source, new ConnectorRegistry.Target(tools, http::close));
+            Map<String, Object> result = new LinkedHashMap<>();
+            if (probe) {
+                try {
+                    var read = new ConfigService(props, formats, List.of(store))
+                            .apolloRead(null, null, null, null);
+                    result.put("readSource", read.source());
+                    result.put("published", true);
+                    if (read.env() != null) {
+                        result.put("env", read.env());
+                        result.put("envSource", read.envSource());
+                    }
+                } catch (MigrationException e) {
+                    if (e.code() != MigrationException.Code.NOT_PUBLISHED) throw e;
+                    result.put("readSource", "PORTAL");
+                    result.put("published", false);
+                    result.put("env", e.details().get("env"));
+                    result.put("envSource", e.details().get("envSource"));
+                }
+            }
+            result.putAll(registry.activate(
+                    "apollo", source, new ConnectorRegistry.Target(tools, http::close)));
+            return result;
         } catch (RuntimeException e) {
             http.close();
             throw e;
@@ -96,16 +116,16 @@ public final class ConfigConnectorModule implements ConnectorModule {
     @McpTool(
             name = "apollo_connect",
             description =
-                    "Activate or replace the process-wide Apollo connection. Validates a published"
-                        + " default namespace with a read. Optional Portal settings are checked by"
-                        + " Portal operations. Memory-only; no writes or YAML changes.",
+                    "Provide meta, portalUrl or both. Probe Meta first, then Portal on any read failure."
+                        + " A visible Portal namespace without a release permits editing."
+                        + " Memory-only; no writes or YAML changes.",
             annotations =
                     @McpTool.McpAnnotations(
                             readOnlyHint = false,
                             destructiveHint = true,
                             idempotentHint = false))
     public synchronized CallToolResult connectApollo(
-            @McpToolParam(description = "Apollo meta URL", required = true) String meta,
+            @McpToolParam(description = "Apollo Meta URL, optional with portalUrl", required = false) String meta,
             @McpToolParam(description = "Default app ID", required = true) String appId,
             @McpToolParam(description = "Cluster, default default", required = false)
                     String cluster,
@@ -117,11 +137,11 @@ public final class ConfigConnectorModule implements ConnectorModule {
             @McpToolParam(description = "Optional Portal URL", required = false) String portalUrl,
             @McpToolParam(description = "Optional Portal OpenAPI token", required = false)
                     String openapiToken,
-            @McpToolParam(description = "Optional Portal username for app discovery", required = false)
+            @McpToolParam(description = "Portal username when no token is supplied", required = false)
                     String portalUsername,
-            @McpToolParam(description = "Optional Portal password for app discovery", required = false)
+            @McpToolParam(description = "Portal password when no token is supplied", required = false)
                     String portalPassword,
-            @McpToolParam(description = "Optional Portal environment", required = false) String env,
+            @McpToolParam(description = "Portal environment, auto-detected if unambiguous", required = false) String env,
             @McpToolParam(description = "Optional editor", required = false) String operator,
             @McpToolParam(description = "Optional publisher", required = false) String releasedBy) {
         try {

@@ -1,5 +1,7 @@
 package xyz.fz.omni.config.core;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -46,7 +48,21 @@ public final class ConfigModels {
     public record WriteRequest(Location location, FileType fileType, String content) {}
 
     public record ReadResult(
-            Location location, String fileType, String content, String sha256, String releaseKey) {}
+            Location location, String fileType, String content, String sha256, String releaseKey,
+            @JsonInclude(JsonInclude.Include.NON_NULL)
+            String source,
+            @JsonInclude(JsonInclude.Include.NON_NULL)
+            String valueSource,
+            @JsonInclude(JsonInclude.Include.NON_NULL)
+            String env,
+            @JsonInclude(JsonInclude.Include.NON_NULL)
+            String envSource) {
+        public ReadResult(Location location, String fileType, String content, String sha256, String releaseKey) {
+            this(location, fileType, content, sha256, releaseKey, null, null, null, null);
+        }
+    }
+
+    public record PortalEnvironment(String env, String source) {}
 
     public record PublishResult(
             Location location, String fileType, boolean published, String sha256) {}
@@ -58,7 +74,11 @@ public final class ConfigModels {
             String content,
             String sha256) {}
 
-    public record ItemReadRequest(Location location, String env, String key) {}
+    public record ItemReadRequest(Location location, String env, String key, String envSource) {
+        public ItemReadRequest(Location location, String env, String key) {
+            this(location, env, key, "EXPLICIT");
+        }
+    }
 
     public record ItemReadResult(
             Location location,
@@ -70,7 +90,7 @@ public final class ConfigModels {
             String modifiedBy,
             String modifiedTime,
             String sha256,
-            String valueSource) {}
+            String valueSource, String envSource) {}
 
     public enum ItemAction {
         CREATE("created"),
@@ -103,11 +123,11 @@ public final class ConfigModels {
 
     public record ItemCreateResult(
             Location location, String env, String fileType, String key, String sha256,
-            boolean created, boolean published, boolean verified) {}
+            boolean created, boolean published, boolean verified, String envSource) {}
 
     public record ItemDeleteResult(
             Location location, String env, String fileType, String key,
-            boolean deleted, boolean published, boolean verified) {}
+            boolean deleted, boolean published, boolean verified, String envSource) {}
 
     public record ItemUpdateResult(
             Location location,
@@ -117,7 +137,7 @@ public final class ConfigModels {
             String sha256,
             boolean updated,
             boolean published,
-            boolean verified) {}
+            boolean verified, String envSource) {}
 
     /** Hashes exact UTF-8 content so agents can compare publication and read-back results. */
     public static String sha256(String content) {

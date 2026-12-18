@@ -38,7 +38,8 @@ public class ConfigTools {
             description =
                     "Read a published Apollo namespace. Optional parameters override server"
                         + " defaults. YAML namespace names include .yaml/.yml; a missing suffix is"
-                        + " appended. Returns content, location, releaseKey and SHA-256. Does not"
+                        + " appended. Returns content, location, source (META or PORTAL), optional"
+                        + " releaseKey, Portal env and SHA-256. Does not"
                         + " read unpublished edits.",
             annotations = @McpTool.McpAnnotations(readOnlyHint = true, destructiveHint = false))
     public CallToolResult apolloRead(

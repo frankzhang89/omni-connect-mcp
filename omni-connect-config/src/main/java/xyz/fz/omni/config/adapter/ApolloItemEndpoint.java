@@ -117,9 +117,27 @@ final class ApolloItemEndpoint {
                 : item;
     }
 
+    record Release(Map<String, String> values, String releaseKey) {}
+
     Map<String, String> latest() {
+        Release release = latestRelease();
+        return release == null ? Map.of() : release.values();
+    }
+
+    void verifyNamespace() {
+        JsonNode metadata = readJson("");
+        string(metadata, "format");
+        if (session != null) {
+            JsonNode hidden = metadata.get("isConfigHidden");
+            if (hidden == null || !hidden.isBoolean() || hidden.asBoolean()) {
+                throw new MigrationException(AUTHENTICATION_FAILED, "Portal visibility not confirmed");
+            }
+        }
+    }
+
+    Release latestRelease() {
         var response = get(session == null ? "/releases/latest" : "/releases/active?page=0&size=1");
-        if (session == null && response.status() == 404) return Map.of();
+        if (session == null && response.status() == 404) return null;
         http.requireSuccess(response);
         JsonNode release = http.json(response.body());
         JsonNode values;
@@ -129,8 +147,9 @@ final class ApolloItemEndpoint {
             if (!release.isArray()) {
                 throw new MigrationException(UPSTREAM_ERROR, "Apollo active releases are not an array");
             }
-            if (release.isEmpty()) return Map.of();
-            values = http.json(string(release.get(0), "configurations"));
+            if (release.isEmpty()) return null;
+            release = release.get(0);
+            values = http.json(string(release, "configurations"));
         }
         if (values == null || !values.isObject()) {
             throw new MigrationException(UPSTREAM_ERROR, "Apollo release lacks configurations");
@@ -142,7 +161,7 @@ final class ApolloItemEndpoint {
             }
             result.put(entry.getKey(), entry.getValue().asString());
         }
-        return result;
+        return new Release(result, optional(release, "releaseKey"));
     }
 
     void change(ItemChangeRequest request, Draft draft, JsonNode before) {

@@ -29,7 +29,7 @@ final class ApolloPortalClient {
         String portal = portalBaseUrl();
         var response = settings.hasOpenApiToken()
                 ? http.get(URI.create(portal + "/openapi/v1/apps"), tokenHeaders())
-                : login(portal).get(URI.create(portal + "/apps"));
+                : webSession(portal).get(URI.create(portal + "/apps"));
         http.requireSuccess(response);
         JsonNode apps = http.json(response.body());
         if (!apps.isArray()) {
@@ -46,6 +46,59 @@ final class ApolloPortalClient {
         return new AppIdListResult(List.copyOf(appIds));
     }
 
+    PortalEnvironment resolveEnvironment(Location location) {
+        if (settings.env() != null && !settings.env().isBlank()) {
+            return new PortalEnvironment(settings.env(), "EXPLICIT");
+        }
+        String portal = portalBaseUrl();
+        String app = org.springframework.web.util.UriUtils.encodePathSegment(
+                location.appId(), java.nio.charset.StandardCharsets.UTF_8);
+        try {
+            boolean token = settings.hasOpenApiToken();
+            var response = token
+                    ? http.get(URI.create(portal + "/openapi/v1/apps/" + app + "/envclusters"), tokenHeaders())
+                    : webSession(portal).get(URI.create(portal + "/apps/" + app + "/navtree"));
+            http.requireSuccess(response);
+            JsonNode data = http.json(response.body());
+            return selectEnvironment(token ? data : data.path("entities"), location.cluster(), token);
+        } catch (MigrationException e) {
+            throw new MigrationException(e.code(), "Specify env explicitly. " + e.getMessage());
+        }
+    }
+
+    private PortalEnvironment selectEnvironment(JsonNode entries, String clusterName, boolean token) {
+        if (!entries.isArray()) throw new MigrationException(UPSTREAM_ERROR, "Invalid environment list");
+        Set<String> candidates = new TreeSet<>();
+        Set<String> matches = new TreeSet<>();
+        for (JsonNode entry : entries) {
+            if (!token && entry.path("code").asInt() != 200) {
+                throw new MigrationException(UPSTREAM_ERROR, "Incomplete Portal environment list");
+            }
+            JsonNode info = token ? entry : entry.path("body");
+            String name = ApolloItemEndpoint.string(info, "env");
+            JsonNode clusters = info.path("clusters");
+            if (!clusters.isArray() || name.isBlank()) {
+                throw new MigrationException(UPSTREAM_ERROR, "Incomplete Portal environment details");
+            }
+            for (JsonNode cluster : clusters) {
+                String current = cluster.isString() ? cluster.asString()
+                        : ApolloItemEndpoint.string(cluster, "name");
+                if (!clusterName.equals(current)) continue;
+                candidates.add(name);
+                // Optional deployment extensions, absent in standard envclusters responses.
+                String address = ApolloItemEndpoint.optional(info, "metaServer");
+                if (address == null) address = ApolloItemEndpoint.optional(info, "meta");
+                if (settings.hasMeta() && address != null && !address.isBlank()
+                        && HttpTransport.baseUrl(address).equals(HttpTransport.baseUrl(settings.meta()))) {
+                    matches.add(name);
+                }
+            }
+        }
+        if (matches.size() == 1) return new PortalEnvironment(matches.iterator().next(), "META_MATCH");
+        if (candidates.size() == 1) return new PortalEnvironment(candidates.iterator().next(), "UNIQUE");
+        throw new MigrationException(INVALID_ARGUMENT, "Environment candidates: " + candidates);
+    }
+
     ItemReadResult readItem(ItemReadRequest request) {
         var endpoint = itemEndpoint(request);
         JsonNode item = endpoint.requireItem(endpoint.draft());
@@ -55,10 +108,13 @@ final class ApolloPortalClient {
                 ApolloItemEndpoint.optional(item, "comment"),
                 ApolloItemEndpoint.optional(item, "dataChangeLastModifiedBy"),
                 ApolloItemEndpoint.optional(item, "dataChangeLastModifiedTime"),
-                sha256(value), "EDITING");
+                sha256(value), "EDITING", request.envSource());
     }
 
     ItemChangeResult changeItem(ItemChangeRequest request) {
+        if (!settings.hasOpenApiToken() && anonymous()) {
+            throw new MigrationException(AUTHENTICATION_FAILED, "Anonymous Portal access is read-only");
+        }
         var item = request.item();
         ItemAction action = request.action();
         String stage = "READ_ITEM";
@@ -200,12 +256,12 @@ final class ApolloPortalClient {
         }
     }
 
-    private ApolloItemEndpoint itemEndpoint(ItemReadRequest item) {
+    ApolloItemEndpoint itemEndpoint(ItemReadRequest item) {
         String portal = portalBaseUrl();
         if (settings.hasOpenApiToken()) {
             return new ApolloItemEndpoint(http, portal, item, tokenHeaders(), null);
         }
-        return new ApolloItemEndpoint(http, portal, item, null, login(portal));
+        return new ApolloItemEndpoint(http, portal, item, null, webSession(portal));
     }
 
     private HttpHeaders tokenHeaders() {
@@ -214,7 +270,13 @@ final class ApolloPortalClient {
         return headers;
     }
 
-    private ApolloPortalSession login(String portal) {
+    private boolean anonymous() {
+        return (settings.portalUsername() == null || settings.portalUsername().isBlank())
+                && (settings.portalPassword() == null || settings.portalPassword().isBlank());
+    }
+
+    private ApolloPortalSession webSession(String portal) {
+        if (anonymous()) return new ApolloPortalSession(http, portal);
         String username = required(settings.portalUsername(), "omni.config.apollo.portal-username");
         String password = required(settings.portalPassword(), "omni.config.apollo.portal-password");
         var session = new ApolloPortalSession(http, portal);

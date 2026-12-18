@@ -105,7 +105,7 @@ public class ConfigService {
                 releasedBy, releaseTitle, releaseComment);
         return new ItemUpdateResult(
                 item.location(), item.env(), "properties", key, sha256(value), result.changed(),
-                result.published(), true);
+                result.published(), true, item.envSource());
     }
 
     public ItemCreateResult apolloCreate(
@@ -122,7 +122,7 @@ public class ConfigService {
                 releasedBy, releaseTitle, releaseComment);
         return new ItemCreateResult(
                 item.location(), item.env(), "properties", key, sha256(value), result.changed(),
-                result.published(), true);
+                result.published(), true, item.envSource());
     }
 
     public ItemDeleteResult apolloDelete(
@@ -135,7 +135,7 @@ public class ConfigService {
                 releasedBy, releaseTitle, releaseComment);
         return new ItemDeleteResult(
                 item.location(), item.env(), "properties", key, result.changed(),
-                result.published(), true);
+                result.published(), true, item.envSource());
     }
 
     private ItemChangeResult apolloChange(
@@ -198,8 +198,13 @@ public class ConfigService {
                     INVALID_FORMAT, "Apollo item operations support properties only");
         var defaults = settings.from().apollo();
         required(defaults.portalUrl(), "omni.config.apollo.portal-url");
-        return new ItemReadRequest(
-                resolved.location(), required(or(env, defaults.env()), "env"), key);
+        String selected = or(env, defaults.env());
+        if ((selected == null || selected.isBlank())
+                && stores.get(Provider.APOLLO) instanceof ConfigStore.EnvironmentResolver resolver) {
+            var detected = resolver.resolveEnvironment(resolved.location());
+            return new ItemReadRequest(resolved.location(), detected.env(), key, detected.source());
+        }
+        return new ItemReadRequest(resolved.location(), required(selected, "env"), key);
     }
 
     /** Reads the exact Nacos identity without detecting or converting its declared format. */

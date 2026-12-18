@@ -68,6 +68,10 @@ public final class UpstreamFixture implements AutoCloseable {
     public volatile String lastTimestamp;
     public volatile Map<String, String> lastPublish = Map.of();
     public volatile int apolloStatus = 200;
+    public volatile String envClusters = """
+            [{"env":"DEV","clusters":["default"]}]
+            """;
+    public volatile boolean emptyReleaseExists;
     public volatile int loginStatus = 200;
     public volatile int publishStatus = 200;
     public volatile int readStatus = 200;
@@ -219,6 +223,7 @@ public final class UpstreamFixture implements AutoCloseable {
                     respond(exchange, 302, "", false);
                 }
             } else if (path.equals("/apollo/openapi/v1/apps")
+                    || path.endsWith("/envclusters")
                     || path.startsWith("/apollo/openapi/v1/envs/")
                     || path.startsWith("/apollo/apps/") || path.equals("/apollo/user")) {
                 portal(exchange, path, rawBody);
@@ -288,6 +293,16 @@ public final class UpstreamFixture implements AutoCloseable {
             respond(exchange, 200, appListBody, true);
             return;
         }
+        if (path.equals("/apollo/openapi/v1/apps/source-app/envclusters")) {
+            respond(exchange, 200, envClusters, true);
+            return;
+        }
+        if (path.equals("/apollo/apps/source-app/navtree")) {
+            respond(exchange, 200, """
+                    {"entities":[{"code":200,"body":{"env":"DEV","clusters":[{"name":"default"}]}}]}
+                    """, true);
+            return;
+        }
         if (path.equals("/apollo/user") && method.equals("GET")) {
             respond(exchange, 200, "{\"userId\":\"fixture-user\"}", true);
             return;
@@ -326,7 +341,7 @@ public final class UpstreamFixture implements AutoCloseable {
             itemReads.incrementAndGet();
             respond(exchange, 200, json.writeValueAsString(apolloItem(key, draft.get(key), comments, ids)), true);
         } else if (method.equals("GET") && suffix.equals(web ? "/releases/active" : "/releases/latest")) {
-            if (!web && published.isEmpty()) {
+            if (!web && published.isEmpty() && !emptyReleaseExists) {
                 respond(exchange, 404, "no release", false);
                 return;
             }

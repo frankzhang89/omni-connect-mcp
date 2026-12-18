@@ -18,7 +18,7 @@ public record MigrationProperties(
     public record To(@Valid @NotNull Nacos nacos) {}
 
     public record Apollo(
-            @NotBlank String meta,
+            String meta,
             @NotBlank String appId,
             String cluster,
             String namespace,
@@ -67,6 +67,14 @@ public record MigrationProperties(
             if (cluster == null) cluster = "default";
             if (namespace == null) namespace = "application";
             if (fileType == null) fileType = "properties";
+        }
+
+        public boolean hasMeta() {
+            return meta != null && !meta.isBlank();
+        }
+
+        public boolean hasPortal() {
+            return portalUrl != null && !portalUrl.isBlank();
         }
 
         public boolean hasOpenApiToken() {

@@ -11,9 +11,11 @@ The tools never save runtime configuration to disk. Reconfiguration validates a 
 
 ## Apollo and Nacos
 
-`apollo_list_app_ids` takes no arguments and returns app IDs visible to the active Apollo Portal credentials. For app listing and item operations, set `portalUrl` and either `openapiToken` or both `portalUsername` and `portalPassword`. A configured Token takes precedence, and a rejected Token produces an authentication error. Filter the returned `appIds` in the agent when a user asks for a keyword or prefix, such as IDs starting with `sq`.
+`apollo_list_app_ids` takes no arguments and returns app IDs visible to the active Apollo Portal credentials. Anonymous Portal reads are available when the server permits them. Omit all credentials for read-only access. For authenticated access and all writes, set `portalUrl` and either `openapiToken` or both `portalUsername` and `portalPassword`. A configured Token takes precedence, and a rejected Token produces an authentication error. Filter the returned `appIds` in the agent when a user asks for a keyword or prefix, such as IDs starting with `sq`.
 
-`apollo_read_config` reads the published namespace, while `apollo_read_item` reads the draft. YAML namespace suffixes are appended when omitted. Item tools support properties and require an environment. Supply the operator for Token-mode writes. Form login uses the authenticated Portal account for editing and publishing.
+Use `apollo_connect` with `appId` and either or both of `meta` and `portalUrl`. Each published read retries Meta first and falls back to Portal on any failure. Check `source`, `env` and `envSource` before migration. Pin `env` where possible. Discovery uses a matching Meta address when available or a unique app/cluster environment. Resolve ambiguity explicitly.
+
+`apollo_read_config` reads only published configurations. A connection can succeed with `published=false`. Treat `NOT_PUBLISHED` as missing publication and never substitute `apollo_read_item` editing values for migration. YAML namespace suffixes are appended when omitted. Item tools support properties. Supply the operator for Token-mode writes. Form login uses the authenticated Portal account for editing and publishing.
 
 `apollo_update_config` updates an existing key to the complete supplied replacement string. For a partial edit such as changing a port, read the item first and preserve the other parts yourself. Updates publish by default; `publish=false` only saves edits. The tool preserves the existing comment, checks other unpublished edits, and verifies the result. Concurrency checks and publication are not atomic.
 

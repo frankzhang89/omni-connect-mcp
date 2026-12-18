@@ -287,6 +287,91 @@ class RuntimeConnectionsTest {
     }
 
     @Test
+    void portalFallbackKeepsPublishedAndEditingSeparate() throws Exception {
+        try (var peers = new UpstreamFixture(); var context = start(); var client = client(context)) {
+            var settings = new HashMap<String, Object>(Map.of("portalUrl", peers.apollo(),
+                    "appId", "source-app", "openapiToken", "test-openapi-token"));
+            var draft = peers.draft("DEV", "source-app", "default", "application");
+            draft.put("limit", "20");
+            var active = peers.apolloReleases.get(
+                    peers.portalNamespace("DEV", "source-app", "default", "application"));
+            active.clear();
+            assertFalse(call(client, "apollo_connect", settings).path("published").asBoolean());
+            assertApolloError(client, "apollo_read_config", Map.of(), "NOT_PUBLISHED");
+            var editing = call(client, "apollo_read_item", Map.of("key", "limit"));
+            assertEquals("20", editing.path("value").asString());
+            assertEquals("EDITING", editing.path("valueSource").asString());
+            peers.emptyReleaseExists = true;
+            assertEquals("", call(client, "apollo_read_config", Map.of()).path("content").asString());
+            active.put("limit", "10");
+            settings.put("meta", peers.apollo());
+            peers.apolloStatus = 401;
+            assertEquals("PORTAL", call(client, "apollo_connect", settings).path("readSource").asString());
+            for (int status : new int[]{401, 403, 404, 503}) {
+                peers.apolloStatus = status;
+                var read = call(client, "apollo_read_config", Map.of());
+                assertEquals("PUBLISHED", read.path("valueSource").asString());
+                assertEquals("PORTAL", read.path("source").asString());
+                assertEquals("UNIQUE", read.path("envSource").asString());
+                assertEquals("DEV", read.path("env").asString());
+                assertEquals("limit=10", read.path("content").asString().trim());
+            }
+            peers.portalStatus = 403;
+            var error = assertApolloError(client, "apollo_read_config", Map.of(), "AUTHENTICATION_FAILED");
+            assertTrue(error.path("message").asString().contains("Meta:"));
+            assertTrue(error.path("message").asString().contains("Portal:"));
+            peers.apolloStatus = 200;
+            assertEquals("META", call(client, "apollo_read_config", Map.of()).path("source").asString());
+        }
+    }
+
+    @Test
+    void timeoutFallsBackToExactPublishedYaml() throws Exception {
+        try (var peers = new UpstreamFixture();
+                var context = start("--omni.config.http.read-timeout=500ms");
+                var client = client(context)) {
+            peers.delayMillis = 1500;
+            peers.apolloReleases.put(peers.portalNamespace("DEV", "source-app", "default", "web.yaml"),
+                    Map.of("content", UpstreamFixture.YAML));
+            assertApolloError(client, "apollo_connect", Map.of("appId", "source-app"), "INVALID_ARGUMENT");
+            call(client, "apollo_connect", Map.of("appId", "source-app", "meta", peers.apollo(),
+                    "portalUrl", peers.apollo(), "openapiToken", "test-openapi-token",
+                    "env", "DEV", "namespace", "web", "fileType", "yaml"));
+            var read = call(client, "apollo_read_config", Map.of());
+            assertEquals("PORTAL", read.path("source").asString());
+            assertEquals("EXPLICIT", read.path("envSource").asString());
+            assertEquals(UpstreamFixture.YAML, read.path("content").asString());
+        }
+    }
+
+    @Test
+    void portalDiscoveryAndExplicitEnvironment() throws Exception {
+        try (var peers = new UpstreamFixture(); var context = start(); var client = client(context)) {
+            var settings = new HashMap<String, Object>(Map.of("portalUrl", peers.apollo(),
+                    "appId", "source-app", "portalUsername", "fixture-user",
+                    "portalPassword", UpstreamFixture.PORTAL_PASSWORD));
+            assertEquals("DEV", call(client, "apollo_connect", settings).path("env").asString());
+            assertEquals("PORTAL", call(client, "apollo_read_config", Map.of()).path("source").asString());
+            settings.put("openapiToken", "test-openapi-token");
+            peers.envClusters = """
+                    [{"env":"DEV","clusters":["default"]},{"env":"PRO","clusters":["default"]}]
+                    """;
+            var error = assertApolloError(client, "apollo_connect", settings, "INVALID_ARGUMENT");
+            assertTrue(error.toString().contains("DEV") && error.toString().contains("PRO"));
+            settings.put("meta", peers.apollo());
+            peers.discoveryBody = "[]";
+            peers.envClusters = """
+                    [{"env":"DEV","clusters":["default"],"metaServer":"%s/"},{"env":"PRO","clusters":["default"]}]
+                    """.formatted(peers.apollo());
+            assertEquals("META_MATCH", call(client, "apollo_connect", settings).path("envSource").asString());
+            peers.envClusters = "[]";
+            assertApolloError(client, "apollo_connect", settings, "INVALID_ARGUMENT");
+            settings.put("env", "PRO");
+            assertEquals("PRO", call(client, "apollo_connect", settings).path("env").asString());
+        }
+    }
+
+    @Test
     void editsApolloItemsUsingOnePortalSessionAndVerifiesPublication() throws Exception {
         try (var peers = new UpstreamFixture();
                 var context = start();

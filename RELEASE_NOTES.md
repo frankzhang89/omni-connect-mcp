@@ -1,5 +1,12 @@
 # Release Notes
 
+## v0.5.0
+
+- Connect to Apollo with Meta, Portal, or both. With both configured, each published read tries Meta first and falls back to Portal on any read failure, including authorization errors. If both fail, the error includes both causes.
+- Read published snapshots separately from editing values. A visible namespace with no release allows connection and reports `NOT_PUBLISHED` on published reads.
+- Discover the Portal environment by Meta URL when available or by a unique application and cluster match. Set `env` explicitly when the result is ambiguous. Portal reads report the selected environment and how it was resolved.
+- Read from Portals that allow anonymous access without supplying credentials. Writes still require a Portal account or OpenAPI token.
+
 ## v0.4.0
 
 - Renamed `db_execute_supreme` to `db_execute_rawsql`. To enable the renamed tool, replace `omni.jdbc.write.allow-supreme` with `omni.jdbc.write.allow-raw-sql`.

@@ -24,7 +24,8 @@ public class ApolloConfigStore
         implements ConfigStore.Readable,
                 ConfigStore.ItemReadable,
                 ConfigStore.ItemWritable,
-                ConfigStore.AppDiscoverable {
+                ConfigStore.AppDiscoverable,
+                ConfigStore.EnvironmentResolver {
     private final HttpTransport http;
     private final MigrationProperties.Apollo settings;
     private final ConfigFormatService formats;
@@ -67,11 +68,58 @@ public class ApolloConfigStore
         return portal.changeItem(request);
     }
 
-    /**
-     * Discovers ConfigService instances and reads one published namespace with safe read failover.
-     */
+    @Override
+    public PortalEnvironment resolveEnvironment(Location location) {
+        return portal.resolveEnvironment(location);
+    }
+
     @Override
     public ReadResult read(ReadRequest request) {
+        MigrationException failure = null;
+        if (settings.hasMeta()) {
+            try {
+                return readMeta(request);
+            } catch (RuntimeException e) {
+                if (!settings.hasPortal()) throw e;
+                failure = safeFailure(e);
+            }
+        }
+        try {
+            return readPortal(request);
+        } catch (RuntimeException e) {
+            if (failure == null) throw e;
+            MigrationException other = safeFailure(e);
+            throw new MigrationException(other.code(),
+                    "Meta: " + failure.getMessage() + ". Portal: " + other.getMessage(),
+                    other.details());
+        }
+    }
+
+    private static MigrationException safeFailure(RuntimeException e) {
+        return e instanceof MigrationException known ? known
+                : new MigrationException(UPSTREAM_ERROR, "Unexpected Apollo read failure");
+    }
+
+    private ReadResult readPortal(ReadRequest request) {
+        var env = resolveEnvironment(request.location());
+        var endpoint = portal.itemEndpoint(new ItemReadRequest(request.location(), env.env(), null));
+        if (!settings.hasOpenApiToken()) endpoint.verifyNamespace();
+        var release = endpoint.latestRelease();
+        if (release == null) {
+            // A 404 can also mean a missing namespace. Only allow activation after verifying access.
+            if (settings.hasOpenApiToken()) endpoint.verifyNamespace();
+            throw new MigrationException(NOT_PUBLISHED, "Apollo namespace has no published release",
+                    Map.of("env", env.env(), "envSource", env.source(), "source", "PORTAL"));
+        }
+        String content = request.fileType() == FileType.PROPERTIES
+                ? formats.writeProperties(release.values()) : release.values().get("content");
+        if (content == null) throw new MigrationException(UPSTREAM_ERROR, "Apollo YAML release lacks content");
+        formats.validate(content, request.fileType());
+        return new ReadResult(request.location(), request.fileType().value(), content, sha256(content),
+                release.releaseKey(), "PORTAL", "PUBLISHED", env.env(), env.source());
+    }
+
+    private ReadResult readMeta(ReadRequest request) {
         Location location = request.location();
         String meta = HttpTransport.baseUrl(settings.meta());
         // Resolve runtime ConfigService endpoints through Meta rather than calling Portal APIs.
@@ -139,7 +187,8 @@ public class ApolloConfigStore
                         request.fileType().value(),
                         content,
                         sha256(content),
-                        release != null && release.isString() ? release.asString() : null);
+                        release != null && release.isString() ? release.asString() : null,
+                        "META", "PUBLISHED", null, null);
             } catch (MigrationException e) {
                 // Retry other instances only for read-side transport or upstream failures.
                 if (e.code() != NETWORK_ERROR && e.code() != TIMEOUT && e.code() != UPSTREAM_ERROR)

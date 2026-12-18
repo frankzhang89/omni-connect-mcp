@@ -6,6 +6,7 @@ public final class MigrationException extends RuntimeException {
         INVALID_FORMAT,
         CONVERSION_CONFLICT,
         NOT_FOUND,
+        NOT_PUBLISHED,
         ALREADY_EXISTS,
         AUTHENTICATION_FAILED,
         UPSTREAM_ERROR,

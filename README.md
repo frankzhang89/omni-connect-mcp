@@ -2,16 +2,16 @@
 
 One MCP server for Apollo, Nacos, relational databases, standalone Redis, RabbitMQ, and Kafka. It runs from one executable JAR with one external `application.yml` and supports both stdio and Streamable HTTP.
 
-The current version is [v0.4.0](RELEASE_NOTES.md#v040). See the [Release Notes](RELEASE_NOTES.md) for version history. Record post-release changes under `Unreleased`.
+The current version is [v0.5.0](RELEASE_NOTES.md#v050). See the [Release Notes](RELEASE_NOTES.md) for version history. Record post-release changes under `Unreleased`.
 
-- JDBC raw SQL execution is now available as `db_execute_rawsql`. Enable it with `omni.jdbc.write.allow-raw-sql: true`.
+- Apollo supports Meta alone, Portal alone, or both with automatic fallback. Portals that permit anonymous access support credential-free reads.
 - Apollo configuration items can be read, created, edited, and deleted through Portal sign-in or OpenAPI Token authentication. Create and delete save drafts by default.
 
 ## Capabilities
 
 | Connector | Capabilities |
 | --- | --- |
-| Apollo | List app IDs and manage properties items using a Portal Token or account credentials. Read published namespaces through ConfigService. |
+| Apollo | Read published namespaces through Meta/ConfigService or Portal. List app IDs and manage properties items using Portal credentials. |
 | Nacos | Discover namespaces and configuration IDs; read, create, and replace complete configuration documents. Detects Nacos 1.x/2.x/3.x once per connection and selects version-specific APIs. |
 | JDBC | Connect to MySQL, PostgreSQL, Oracle, SQL Server, and StarRocks; inspect metadata; query data; execute DML and DDL; manage explicit transactions and switch databases at runtime. |
 | Redis | Connect to standalone Redis; scan keys; inspect type, TTL, and size; read and write string, list, set, hash, and sorted-set values; manage expiry and logical database selection. |
@@ -113,7 +113,7 @@ spring:
     mcp:
       server:
         name: omni-connect-mcp
-        version: 0.4.0
+        version: 0.5.0
         stdio: false
         protocol: STREAMABLE
         type: SYNC
@@ -256,7 +256,7 @@ omni:
 | --- | --- |
 | `omni.auth` | HTTP authentication. `enabled: true` requires a nonempty `token`; clients send it as a Bearer token. Stdio does not require it. |
 | `omni.config.http` | Apollo/Nacos connection and read timeouts, expressed as durations such as `3s`. |
-| `omni.config.apollo` | Set `enabled: true`, `meta`, and `app-id` for startup activation. Published reads use `cluster`, `namespace`, `file-type`, and optional signing `access-key`. App listing and item operations require `portal-url` and either `openapi-token` or both `portal-username` and `portal-password`. Item operations also require an environment. Token-mode writes require an operator. |
+| `omni.config.apollo` | Set `enabled: true`, `app-id` and at least one of `meta` or `portal-url`. Startup activation skips the network probe. Meta supports an optional signing `access-key`. Authenticated Portal access uses `openapi-token` or both `portal-username` and `portal-password`. Set `env` to pin the environment. Token-mode writes require an operator. |
 | `omni.config.nacos` | Set `enabled: true` and `server-addr` for startup activation. Use one origin such as `http://nacos.example.com:8848`; set `context-path` separately, normally `/nacos`. Supply credentials when authentication is enabled. `namespace` is an ID; empty string or `public` selects public. `group` and `file-type` provide operation defaults. |
 | `omni.jdbc` | Set `enabled: true` and connection URL/credentials for startup activation. The JDBC driver is selected from the URL. `max-active` and `min-idle` control the pool; `connection-timeout` is in milliseconds. |
 | `omni.jdbc.query` | Result row limit, query timeout in seconds, and maximum returned characters per cell. |
@@ -302,9 +302,9 @@ Parameter names in tool calls use camelCase; YAML configuration uses kebab-case.
 
 | Tool | Parameters | Behavior |
 | --- | --- | --- |
-| `apollo_connect` | Required: `meta`, `appId`. Optional: `cluster`, `namespace`, `fileType`, `accessKey`, `portalUrl`, `openapiToken`, `portalUsername`, `portalPassword`, `env`, `operator`, `releasedBy`. | Validates a published namespace and activates/replaces Apollo. Defaults are cluster `default`, namespace `application`, and format `properties`. Portal credentials are validated on use. |
+| `apollo_connect` | Supply `appId` and at least one of `meta` or `portalUrl`. Optional settings include `cluster`, `namespace`, `fileType`, `accessKey`, `openapiToken`, `portalUsername`, `portalPassword`, `env`, `operator`, `releasedBy`. | Probes the default namespace and returns `readSource` and `published`. Defaults are cluster `default`, namespace `application`, and format `properties`. Portal credentials are validated on use. |
 | `apollo_list_app_ids` | None | Returns `appIds` in Portal order for all applications visible to the active Portal credentials. Filter by keyword or prefix in the caller. |
-| `apollo_read_config` | Optional: `appId`, `cluster`, `namespace`, `fileType`. | Reads published content with location, release key, and SHA-256. Omitted identifiers use active connection defaults. |
+| `apollo_read_config` | Optional: `appId`, `cluster`, `namespace`, `fileType`. | Returns published content, location, SHA-256, source, and release key when provided. Omitted identifiers use active connection defaults. |
 | `apollo_read_item` | Required: `key`. Optional: `appId`, `cluster`, `namespace`, `fileType`, `env`. | Reads a properties item's current editing value, comment, and metadata using the active Portal credentials. |
 | `apollo_update_config` | Required: `key`, `value`. Optional: `appId`, `cluster`, `namespace`, `fileType`, `env`, `publish`, `operator`, `releasedBy`, `releaseTitle`, `releaseComment`. | Updates an existing properties item to the complete supplied value and preserves its comment. Publishes by default; `publish: false` only saves the editing value. |
 | `apollo_create_config` | Required: `key`, `value`. Optional: `comment` and the same target and publication arguments as update. | Creates a new properties item. Saves to the draft by default. |
@@ -444,13 +444,25 @@ The examples below are the `params` object of an MCP `tools/call` request. Pass 
 {"name":"apollo_read_config","arguments":{}}
 ```
 
-Set `portalUrl` to the base URL of the Apollo management UI, including its deployment path when present. For app listing and item operations, supply `openapiToken` to use Portal OpenAPI, or supply `portalUsername` and `portalPassword` to use the built-in Portal sign-in form. A configured Token takes precedence. If the Portal rejects the Token, the tool reports an authentication error. To find IDs starting with `sq`, filter the returned `appIds` in the agent.
+Set `portalUrl` to the base URL of the Apollo management UI, including its deployment path when present. If the Portal permits anonymous reads, omit all credentials for read-only access. Writes require authentication. For authenticated access, supply `openapiToken` to use Portal OpenAPI, or supply `portalUsername` and `portalPassword` to use the built-in Portal sign-in form. A configured Token takes precedence. If the Portal rejects the Token, the tool reports an authentication error. To find IDs starting with `sq`, filter the returned `appIds` in the agent.
 
 ```json
 {"name":"apollo_list_app_ids","arguments":{}}
 ```
 
-For item operations, set `env` or pass it in the tool call. Token-mode writes use `operator` and default `releasedBy` to the editor if a separate publisher is omitted. Form login uses the authenticated Portal account for editing and publishing. Any supplied or configured actor must match that account.
+Portal-only example with a pinned environment:
+
+```json
+{"name":"apollo_connect","arguments":{"appId":"example-app","portalUrl":"https://portal.example.com","openapiToken":"<token>","env":"DEV"}}
+```
+
+Add `meta` to enable automatic fallback. Every connection probe and published read tries Meta/ConfigService first when configured. Any read failure including authentication denial or a missing namespace triggers a Portal attempt when configured. Both failures are reported if neither succeeds. The next request retries Meta. Meta alone supports published reads. Portal operations always use Portal credentials.
+
+`apollo_read_config` returns `valueSource=PUBLISHED` and `source=META` or `PORTAL`. Portal reads use the latest active namespace release, which can differ from runtime gray releases or inherited configuration. A visible namespace without a release permits connection with `published=false`. Published reads then return `NOT_PUBLISHED`. An empty published properties map is a successful empty read. Only `apollo_read_item` returns the editing value (`EDITING`).
+
+Portal results report `env` and `envSource`. An explicit item or connection environment wins (`EXPLICIT`). Otherwise the tool queries the app's environments for the requested cluster, preferring a unique Meta URL match (`META_MATCH`) if the deployment supplies `metaServer` or `meta`. Standard responses may omit both. A sole candidate is used automatically (`UNIQUE`), even when the offline Meta address cannot be verified. Pin `env` before sensitive writes or migrations. If discovery fails or is ambiguous, specify `env` explicitly.
+
+Token-mode writes use `operator` and default `releasedBy` to the editor if a separate publisher is omitted. Form login uses the authenticated Portal account for editing and publishing. Any supplied or configured actor must match that account.
 
 ```json
 {"name":"apollo_read_item","arguments":{"key":"service.url"}}
