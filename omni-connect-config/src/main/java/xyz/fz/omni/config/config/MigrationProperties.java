@@ -92,7 +92,6 @@ public record MigrationProperties(
             String fileType) {
         /** Applies Nacos defaults and normalizes public to its empty wire identifier. */
         public Nacos {
-            if (contextPath == null) contextPath = "/nacos";
             if (namespace == null || namespace.equals("public")) namespace = "";
             if (group == null) group = "DEFAULT_GROUP";
             if (fileType == null) fileType = "yaml";

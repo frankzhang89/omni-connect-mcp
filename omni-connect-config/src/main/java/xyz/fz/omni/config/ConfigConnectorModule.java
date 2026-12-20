@@ -188,22 +188,21 @@ public final class ConfigConnectorModule implements ConnectorModule {
 
         public void start() {
             if (env.getProperty("omni.config.nacos.enabled", Boolean.class, false))
-                install(initial.to().nacos(), false, "YAML");
+                install(initial.to().nacos(), env.getProperty("omni.config.nacos.api-mode"), "YAML");
         }
 
-        private Map<String, Object> install(Nacos settings, boolean probe, String source) {
+        private Map<String, Object> install(Nacos settings, String apiMode, String source) {
             required(settings.serverAddr(), "serverAddr");
             var props = new MigrationProperties(initial.from(), new To(settings), initial.http());
             var http = new HttpTransport(props);
             try {
-                var store = new NacosConfigStore(http, props);
+                var store = NacosConfigStore.connect(http, props, apiMode);
                 var tools = specs(props, List.of(store), "nacos_");
-                if (probe) store.listNamespaces();
                 return registry.activate(
                         id(),
                         source,
                         new ConnectorRegistry.Target(
-                                tools, http::close, Map.of("version", store.version())));
+                                tools, http::close, Map.of("version", store.version(), "apiMode", store.apiMode())));
             } catch (RuntimeException e) {
                 http.close();
                 throw e;
@@ -216,7 +215,7 @@ public final class ConfigConnectorModule implements ConnectorModule {
                         "Activate or replace the process-wide Nacos connection after detecting the"
                             + " server version and validating a read-only namespace query. Returns"
                             + " version; subsequent operations use its cached API selection. Nacos"
-                            + " 3.x uses Admin APIs. Memory-only; no publication or YAML changes.",
+                            + " 3.x supports Admin and Console APIs. Memory-only; no publication or YAML changes.",
                 annotations =
                         @McpTool.McpAnnotations(
                                 readOnlyHint = false,
@@ -224,7 +223,7 @@ public final class ConfigConnectorModule implements ConnectorModule {
                                 idempotentHint = false))
         public synchronized CallToolResult connect(
                 @McpToolParam(description = "Server address", required = true) String serverAddr,
-                @McpToolParam(description = "Context path, default /nacos", required = false)
+                @McpToolParam(description = "Context path override (Server /nacos, Console 3.x root)", required = false)
                         String contextPath,
                 @McpToolParam(description = "Optional username", required = false) String username,
                 @McpToolParam(description = "Optional password", required = false) String password,
@@ -233,7 +232,9 @@ public final class ConfigConnectorModule implements ConnectorModule {
                 @McpToolParam(description = "Group, default DEFAULT_GROUP", required = false)
                         String group,
                 @McpToolParam(description = "Format, default yaml", required = false)
-                        String fileType) {
+                        String fileType,
+                @McpToolParam(description = "auto (Server first), server or console", required = false)
+                        String apiMode) {
             try {
                 return ConnectorRegistry.success(
                         install(
@@ -245,7 +246,7 @@ public final class ConfigConnectorModule implements ConnectorModule {
                                         namespace,
                                         group,
                                         fileType),
-                                true,
+                                apiMode,
                                 "RUNTIME"));
             } catch (MigrationException e) {
                 return ConnectorRegistry.failure(e.code().name(), e.getMessage());

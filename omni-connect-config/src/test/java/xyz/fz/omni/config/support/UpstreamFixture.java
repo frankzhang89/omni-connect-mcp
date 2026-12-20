@@ -188,7 +188,7 @@ public final class UpstreamFixture implements AutoCloseable {
                         true);
             } else if (path.startsWith("/apollo/openapi/v1/envs/")) {
                 portal(exchange, path, rawBody);
-            } else if (path.startsWith("/nacos/")) {
+            } else if (path.startsWith("/nacos/") || path.startsWith("/v3/") || path.startsWith("/proxy/")) {
                 nacos(exchange, path, query, form);
             } else respond(exchange, 501, "Endpoint not modeled", false);
         } catch (InterruptedException e) {
@@ -302,6 +302,14 @@ public final class UpstreamFixture implements AutoCloseable {
         nacosRequests.add(
                 new NacosRequest(path, method, Map.copyOf(query), Map.copyOf(form), token));
         boolean v3 = nacosVersion.startsWith("3.");
+        if (path.startsWith("/proxy/")) path = path.substring("/proxy".length());
+        if (path.equals("/v3/console/server/state")) {
+            respond(exchange, v3 ? 200 : 404, json.writeValueAsString(Map.of("version", nacosVersion)), true);
+            return;
+        }
+        boolean console = path.startsWith("/v3/console/");
+        if (console) path = path.replace("/v3/console/", "/nacos/v3/admin/");
+        if (path.equals("/v3/auth/user/login")) path = "/nacos" + path;
         boolean legacy =
                 nacosVersion.startsWith("1.")
                         || nacosVersion.startsWith("2.0.")
@@ -350,7 +358,7 @@ public final class UpstreamFixture implements AutoCloseable {
                     !expected.equals(path)
                             ? 404
                             : v3
-                                    ? namespaceV3Status
+                                    ? (console ? 200 : namespaceV3Status)
                                     : legacy ? namespaceV1Status : namespaceV2Status;
             long publicCount =
                     configurations.keySet().stream().filter(key -> key.startsWith("|")).count();

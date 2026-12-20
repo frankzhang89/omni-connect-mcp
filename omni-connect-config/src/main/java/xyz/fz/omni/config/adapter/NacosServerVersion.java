@@ -14,7 +14,8 @@ record NacosServerVersion(String value, int major, int minor, int patch, Api api
     enum Api {
         LEGACY("/v1/console/namespaces", 200),
         V2("/v2/console/namespace/list", 0),
-        V3("/v3/admin/core/namespace/list", 0);
+        V3("/v3/admin/core/namespace/list", 0),
+        CONSOLE("/v3/console/core/namespace/list", 0);
 
         final String namespaces;
         final int successCode;
@@ -25,15 +26,20 @@ record NacosServerVersion(String value, int major, int minor, int patch, Api api
         }
 
         String configPath() {
+            if (this == CONSOLE) return "/v3/console/cs/config";
             return this == V3 ? "/v3/admin/cs/config" : "/v1/cs/configs";
         }
 
         String listPath() {
-            return this == V3 ? "/v3/admin/cs/config/list" : configPath();
+            return isV3() ? configPath() + "/list" : configPath();
+        }
+
+        boolean isV3() {
+            return this == V3 || this == CONSOLE;
         }
 
         String loginPath() {
-            return this == V3 ? "/v3/auth/user/login" : "/v1/auth/login";
+            return isV3() ? "/v3/auth/user/login" : "/v1/auth/login";
         }
     }
 

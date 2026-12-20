@@ -164,7 +164,8 @@ omni:
     nacos:
       enabled: false
       server-addr: ${NACOS_SERVER_ADDR:}
-      context-path: /nacos
+      api-mode: auto
+      # context-path: /nacos  # Override only for custom deployments
       username: ${NACOS_USERNAME:}
       password: ${NACOS_PASSWORD:}
       namespace: ""
@@ -257,7 +258,7 @@ omni:
 | `omni.auth` | HTTP authentication. `enabled: true` requires a nonempty `token`; clients send it as a Bearer token. Stdio does not require it. |
 | `omni.config.http` | Apollo/Nacos connection and read timeouts, expressed as durations such as `3s`. |
 | `omni.config.apollo` | Set `enabled: true`, `app-id` and at least one of `meta` or `portal-url`. Startup activation skips the network probe. Meta supports an optional signing `access-key`. Authenticated Portal access uses `openapi-token` or both `portal-username` and `portal-password`. Set `env` to pin the environment. Token-mode writes require an operator. |
-| `omni.config.nacos` | Set `enabled: true` and `server-addr` for startup activation. Use one origin such as `http://nacos.example.com:8848`; set `context-path` separately, normally `/nacos`. Supply credentials when authentication is enabled. `namespace` is an ID; empty string or `public` selects public. `group` and `file-type` provide operation defaults. |
+| `omni.config.nacos` | Set `enabled: true` and `server-addr` for startup activation. Use one origin such as `http://nacos.example.com:8848`; set `api-mode` to `auto` (default), `server` or `console`. Set `context-path` only to override the default for the selected API. Supply credentials when authentication is enabled. `namespace` is an ID; empty string or `public` selects public. `group` and `file-type` provide operation defaults. |
 | `omni.jdbc` | Set `enabled: true` and connection URL/credentials for startup activation. The JDBC driver is selected from the URL. `max-active` and `min-idle` control the pool; `connection-timeout` is in milliseconds. |
 | `omni.jdbc.query` | Result row limit, query timeout in seconds, and maximum returned characters per cell. |
 | `omni.jdbc.switch` | Candidate connection and validation timeouts in seconds. |
@@ -316,23 +317,29 @@ For published YAML reads, missing namespace suffixes are appended according to `
 
 | Tool | Parameters | Behavior |
 | --- | --- | --- |
-| `nacos_connect` | Required: `serverAddr`. Optional: `contextPath`, `username`, `password`, `namespace`, `group`, `fileType`. | Detects and returns the server `version`, validates namespace discovery, and activates/replaces Nacos. Defaults: context `/nacos`, public namespace, group `DEFAULT_GROUP`, format `yaml`. |
+| `nacos_connect` | Required: `serverAddr`. Optional: `apiMode`, `contextPath`, `username`, `password`, `namespace`, `group`, `fileType`. | Detects and returns `version` and the selected `apiMode`, validates namespace discovery, and activates/replaces Nacos. Defaults: automatic API selection, public namespace, group `DEFAULT_GROUP`, format `yaml`. |
 | `nacos_list_namespaces` | None | Lists namespace IDs, display names, and configuration counts. |
 | `nacos_list_and_count_data_ids` | Optional: `namespace`, `group`. | Lists all data IDs and their total count for exactly one namespace/group, following all pages. |
 | `nacos_read_config` | Required: `dataId`. Optional: `group`, `namespace`, `fileType`. | Reads unchanged content and SHA-256. `dataId` is exact: no suffix is inferred or added. |
 | `nacos_publish_config` | Required: `dataId`, `content`. Optional: `group`, `namespace`, `fileType`. | Creates or replaces the entire document. Content must already match `fileType`; publication never converts it. |
 
-Each new Nacos connection detects the server version once before activation. Startup activation (`omni.config.nacos.enabled: true` with `server-addr`) detects immediately; when disabled, no Nacos request is sent until `nacos_connect`. Detection requests `{serverAddr}{contextPath}/v3/admin/core/state`, trying `/v1/console/server/state` only if the V3 state endpoint returns HTTP 404 or 410. It accepts a top-level `version` or a successful envelope containing `data.version`. Missing or malformed versions, unsupported major versions, authentication errors, and network failures stop activation. A failed runtime activation retains the previous connection and version.
+Startup activation and `nacos_connect` probe the version and validate namespace discovery before installing a connection. With startup disabled, no request is sent until `nacos_connect`. A failed replacement leaves the previous connection active.
+
+- `auto` (default) tries Server first. If an endpoint is missing or access is denied (401/403), it tries Console on the same origin. It never guesses a different port. Network failures stop detection.
+- `server` probes `/v3/admin/core/state`, then `/v1/console/server/state` for a missing endpoint. The default context is `/nacos`.
+- `console` probes `/v3/console/server/state` at the root by default. Nacos 2.x shares its APIs with Server and uses `/v1/console/server/state` under `/nacos`. Neither forced mode switches to the other API.
+- Explicit `contextPath` (YAML `context-path`) overrides the default for every probe. Use `/` for the root. Each candidate uses its own login and token cache.
 
 | Server version | Namespace list | Configuration read / publish | Configuration list | Login |
 | --- | --- | --- | --- | --- |
 | 1.x, 2.0.x, 2.1.x | `/v1/console/namespaces` | `/v1/cs/configs` | `/v1/cs/configs` | `/v1/auth/login` |
 | 2.2.x and later 2.x | `/v2/console/namespace/list` | `/v1/cs/configs` | `/v1/cs/configs` | `/v1/auth/login` |
-| 3.x | `/v3/admin/core/namespace/list` | `/v3/admin/cs/config` | `/v3/admin/cs/config/list` | `/v3/auth/user/login` |
+| 3.x Server | `/v3/admin/core/namespace/list` | `/v3/admin/cs/config` | `/v3/admin/cs/config/list` | `/v3/auth/user/login` |
+| 3.x Console | `/v3/console/core/namespace/list` | `/v3/console/cs/config` | `/v3/console/cs/config/list` | `/v3/auth/user/login` |
 
-All paths use the configured server origin and context path. Nacos 3.x uses server Admin APIs, so no separate console URL is needed. Supply an account with namespace-list/Admin API access and the required configuration read/write permissions when authentication is enabled. The connector sends 3.x tokens in the `accessToken` header; earlier versions use query/form parameters. Public namespace input remains empty string or `public`, and namespace-list output normalizes the public ID to empty string.
+Supply an account with namespace-list access and the required configuration read/write permissions when authentication is enabled. The connector sends 3.x tokens in the `accessToken` header; earlier versions use query/form parameters. Public namespace input remains empty string or `public`, and namespace-list output normalizes the public ID to empty string.
 
-The immutable detected version is returned by `nacos_connect` and `connector_status.nacos.version`. Requests and MCP sessions in one process reuse that connection's API selection; business endpoint failures never trigger version probing or API downgrade. Read authentication may refresh a token and retry once on the same API; publications are never automatically replayed. Reconnect with `nacos_connect` after a server upgrade. Restarting the process discards the cached version and runtime settings.
+Both `nacos_connect` and `connector_status.nacos` report `version` and the selected `apiMode`. Requests and MCP sessions in one process reuse that connection's API selection; business endpoint failures never trigger version probing or API downgrade. Read authentication may refresh a token and retry once on the same API; publications are never automatically replayed. Reconnect with `nacos_connect` after a server upgrade. Restarting the process discards the cached version and runtime settings.
 
 Compatibility tests model representative 1.4.x, 2.0/2.1, 2.2, 2.4, 3.0 and 3.2 contracts with local HTTP peers and a Postman simulation. These are not an exhaustive live-server certification of every patch release.
 
@@ -483,6 +490,14 @@ Token-mode writes use `operator` and default `releasedBy` to the editor if a sep
 Create and delete default to saving drafts. To publish an earlier addition, call create with the same key, value, and comment and set `publish: true` while the key is still absent from the active release. To publish an earlier draft deletion, call delete with `publish: true` while the key is still in the active release. Publication stops if other configuration values have unpublished changes. On `WRITE_RESULT_UNKNOWN`, read the editing item and active release before retrying.
 
 ### Nacos: discover, read, then publish
+
+For a Console-only connection, force the mode as shown below.
+
+```json
+{"name":"nacos_connect","arguments":{"serverAddr":"https://console.example.com","apiMode":"console","username":"example-user","password":"<password>"}}
+```
+
+For automatic detection, omit the mode.
 
 ```json
 {"name":"nacos_connect","arguments":{"serverAddr":"http://nacos.example.com:8848","username":"example-user","password":"<password>","namespace":"example-namespace-id","group":"EXAMPLE_GROUP","fileType":"yaml"}}

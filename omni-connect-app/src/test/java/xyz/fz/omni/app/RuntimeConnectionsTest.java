@@ -45,6 +45,7 @@ class RuntimeConnectionsTest {
                                     "user",
                                     "password",
                                     "password"));
+            assertEquals("server", connected.path("apiMode").asString());
             assertEquals("2.4.3", connected.path("version").asString());
             call(first, "nacos_publish_config", Map.of("dataId", "a", "content", "key: old"));
             assertEquals(
@@ -148,7 +149,7 @@ class RuntimeConnectionsTest {
                                     "--omni.config.nacos.password=password");
                     var client = client(context)) {
                 assertEquals(1, peer.stateV3Reads.get());
-                assertEquals(0, peer.namespaceV3Reads.get());
+                assertEquals(1, peer.namespaceV3Reads.get());
                 assertEquals(
                         "3.0.0",
                         call(client, "connector_status", Map.of())

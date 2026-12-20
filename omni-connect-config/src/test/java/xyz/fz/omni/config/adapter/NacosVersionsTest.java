@@ -19,19 +19,88 @@ import java.util.concurrent.Executors;
 
 class NacosVersionsTest {
     private MigrationProperties properties(UpstreamFixture peer, Duration timeout) {
+        return properties(peer, timeout, "/nacos");
+    }
+
+    private MigrationProperties properties(UpstreamFixture peer, Duration timeout, String context) {
         return new MigrationProperties(
                 new MigrationProperties.From(
                         new MigrationProperties.Apollo(null, null, null, null, null, null)),
                 new MigrationProperties.To(
                         new MigrationProperties.Nacos(
                                 peer.base(),
-                                "/nacos",
+                                context,
                                 "user",
                                 "password",
                                 "configured-ns",
                                 "GROUP",
                                 "yaml")),
                 new MigrationProperties.Http(Duration.ofSeconds(1), timeout));
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {401, 403, 404})
+    void autoFallsBackToConsoleAndPinsEveryOperation(int status) throws Exception {
+        try (var peer = new UpstreamFixture()) {
+            peer.nacosVersion = "3.2.0";
+            if (status == 403) peer.namespaceV3Status = status;
+            else peer.stateV3Status = status;
+            var props = properties(peer, Duration.ofSeconds(2), null);
+            try (var http = new HttpTransport(props)) {
+                var store = NacosConfigStore.connect(http, props, null);
+                assertThat(store.apiMode()).isEqualTo("console");
+                var service = new ConfigService(props, new ConfigFormatService(), List.of(store));
+                assertThat(service.nacosListNamespaces().namespaces()).hasSize(2);
+                service.nacosPublish("key", "a: b", null, null, null);
+                peer.rejectFirstRead = true;
+                assertThat(service.nacosRead("key", null, null, null).content()).isEqualTo("a: b");
+                assertThat(service.nacosCountDataIds(null, null).dataIds()).containsExactly("key");
+                peer.publishStatus = 403;
+                assertThatThrownBy(() -> service.nacosPublish("key", "a: c", null, null, null))
+                        .hasMessageContaining("AUTHENTICATION_FAILED");
+                assertThat(peer.writes).hasValue(2);
+                var paths = peer.nacosRequests.stream().map(UpstreamFixture.NacosRequest::path).toList();
+                assertThat(paths).containsOnlyOnce("/v3/console/server/state")
+                        .contains("/v3/console/core/namespace/list", "/v3/console/cs/config/list",
+                                "/v3/console/cs/config");
+                assertThat(Collections.frequency(paths, "/v3/auth/user/login")).isEqualTo(2);
+                assertThat(paths).noneMatch(path -> path.contains("/admin/cs/"));
+            }
+        }
+    }
+
+    @Test
+    void manualModesRespectContextAndDoNotSwitch() throws Exception {
+        try (var peer = new UpstreamFixture()) {
+            peer.nacosVersion = "3.0.0";
+            var props = properties(peer, Duration.ofSeconds(2), "proxy/");
+            try (var http = new HttpTransport(props)) {
+                assertThatThrownBy(() -> NacosConfigStore.connect(http, props, "bad"))
+                        .hasMessageContaining("INVALID_ARGUMENT");
+                var store = NacosConfigStore.connect(http, props, "console");
+                assertThat(store.version()).isEqualTo("3.0.0");
+                assertThat(peer.nacosRequests).extracting(UpstreamFixture.NacosRequest::path)
+                        .containsExactly("/proxy/v3/console/server/state", "/proxy/v3/auth/user/login",
+                                "/proxy/v3/console/core/namespace/list");
+                peer.stateV3Status = 403;
+                assertThatThrownBy(() -> NacosConfigStore.connect(http,
+                        properties(peer, Duration.ofSeconds(2)), "server"))
+                        .hasMessageContaining("AUTHENTICATION_FAILED");
+            }
+        }
+    }
+
+    @Test
+    void forcedConsoleUsesSharedTwoXRoutes() throws Exception {
+        try (var peer = new UpstreamFixture()) {
+            var props = properties(peer, Duration.ofSeconds(2), null);
+            try (var http = new HttpTransport(props)) {
+                var store = NacosConfigStore.connect(http, props, "console");
+                assertThat(store.version()).isEqualTo("2.4.3");
+                assertThat(peer.stateV3Reads).hasValue(0);
+                assertThat(peer.namespaceV2Reads).hasValue(1);
+            }
+        }
     }
 
     @ParameterizedTest

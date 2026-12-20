@@ -4,6 +4,7 @@ import static xyz.fz.omni.config.core.ConfigModels.sha256;
 import static xyz.fz.omni.config.core.MigrationException.Code.*;
 
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 
@@ -33,14 +34,57 @@ public class NacosConfigStore
 
     private record Token(String value, Instant refreshAt) {}
 
-    /** Detects the server version once, before this connection generation can be activated. */
+    private enum Endpoint {
+        SERVER, CONSOLE, SHARED
+    }
+
+    private final Endpoint endpoint;
+
+    /** Probe only during activation. Each candidate owns its own credentials and token cache. */
+    public static NacosConfigStore connect(HttpTransport http, MigrationProperties props, String mode) {
+        String selection = mode == null ? "auto" : mode.trim().toLowerCase(java.util.Locale.ROOT);
+        List<Endpoint> candidates = switch (selection) {
+            case "auto" -> List.of(Endpoint.SERVER, Endpoint.CONSOLE, Endpoint.SHARED);
+            case "server" -> List.of(Endpoint.SERVER);
+            case "console" -> List.of(Endpoint.CONSOLE, Endpoint.SHARED);
+            default -> throw new MigrationException(INVALID_ARGUMENT, "apiMode must be auto, server or console");
+        };
+        MigrationException failure = null;
+        // Only probe shared 2.x routes separately if the Admin state probe was denied.
+        boolean sharedAlreadyProbed = false;
+        for (Endpoint candidate : candidates) {
+            if (candidate == Endpoint.SHARED && sharedAlreadyProbed) break;
+            try {
+                var store = new NacosConfigStore(http, props, candidate);
+                sharedAlreadyProbed = true;
+                store.listNamespaces();
+                return store;
+            } catch (MigrationException ex) {
+                if (candidate == Endpoint.SERVER && ex.code() == NOT_FOUND) sharedAlreadyProbed = true;
+                if (failure == null || failure.code() == NOT_FOUND) failure = ex;
+                if (ex.code() != NOT_FOUND && ex.code() != AUTHENTICATION_FAILED) break;
+            }
+        }
+        throw failure;
+    }
+
     public NacosConfigStore(HttpTransport http, MigrationProperties properties) {
+        this(http, properties, Endpoint.SERVER);
+    }
+
+    private NacosConfigStore(HttpTransport http, MigrationProperties properties, Endpoint endpoint) {
         this.http = http;
+        this.endpoint = endpoint;
         this.settings = properties.to().nacos();
         String context = settings.contextPath();
+        if (context == null) context = endpoint == Endpoint.CONSOLE ? "" : "/nacos";
         if (!context.isEmpty() && !context.startsWith("/")) context = "/" + context;
         this.base = HttpTransport.baseUrl(settings.serverAddr()) + context.replaceAll("/+$", "");
         this.version = detectVersion();
+    }
+
+    public String apiMode() {
+        return endpoint == Endpoint.SERVER ? "server" : "console";
     }
 
     public String version() {
@@ -48,23 +92,22 @@ public class NacosConfigStore
     }
 
     private boolean v3() {
-        return version.api() == NacosServerVersion.Api.V3;
+        return version.api().isV3();
     }
 
     private NacosServerVersion detectVersion() {
-        var response =
-                http.get(
-                        HttpTransport.uri(base, "/v3/admin/core/state", Map.of()),
-                        new HttpHeaders());
-        if (response.status() == 404 || response.status() == 410) {
-            response =
-                    http.get(
-                            HttpTransport.uri(base, "/v1/console/server/state", Map.of()),
-                            new HttpHeaders());
+        String path = switch (endpoint) {
+            case SERVER -> "/v3/admin/core/state";
+            case CONSOLE -> "/v3/console/server/state";
+            case SHARED -> "/v1/console/server/state";
+        };
+        var response = http.get(HttpTransport.uri(base, path, Map.of()), new HttpHeaders());
+        if (endpoint == Endpoint.SERVER && missing(response)) {
+            response = http.get(HttpTransport.uri(base, "/v1/console/server/state", Map.of()),
+                    new HttpHeaders());
         }
-        if (response.status() == 404 || response.status() == 410) {
-            throw new MigrationException(
-                    UPSTREAM_ERROR, "Nacos server state endpoint is unavailable");
+        if (missing(response)) {
+            throw new MigrationException(NOT_FOUND, "Nacos state endpoint is unavailable");
         }
         http.requireSuccess(response);
         JsonNode body = http.json(response.body());
@@ -73,7 +116,20 @@ public class NacosConfigStore
         if (!value.isString()) {
             throw new MigrationException(UPSTREAM_ERROR, "Nacos state returned no server version");
         }
-        return NacosServerVersion.parse(value.asString());
+        var detected = NacosServerVersion.parse(value.asString());
+        if (endpoint == Endpoint.CONSOLE) {
+            if (detected.major() != 3) throw new MigrationException(NOT_FOUND, "Expected Nacos 3.x Console");
+            return new NacosServerVersion(detected.value(), 3, detected.minor(), detected.patch(),
+                    NacosServerVersion.Api.CONSOLE);
+        }
+        if (endpoint == Endpoint.SHARED && detected.major() != 2)
+            throw new MigrationException(UNSUPPORTED_CAPABILITY, "Shared Console requires Nacos 2.x");
+        return detected;
+    }
+
+    private static boolean missing(HttpTransport.Response response) {
+        return response.status() == 404 || response.status() == 410
+                || (response.status() == 200 && MediaType.TEXT_HTML.isCompatibleWith(response.headers().getContentType()));
     }
 
     private JsonNode data(JsonNode body, int successCode) {

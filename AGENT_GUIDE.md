@@ -21,6 +21,8 @@ Use `apollo_connect` with `appId` and either or both of `meta` and `portalUrl`. 
 
 `apollo_create_config` adds a draft key with an optional comment. `apollo_delete_config` removes an exact key from the draft. Both default to saving without publishing. Set `publish: true` to publish the namespace after validation. To publish a pending addition with this tool, repeat create with the same key, value, and comment. To publish a pending deletion, call delete again while the key still exists in the active release.
 
+Use `nacos_connect` with a single Server or Console origin. Omit `apiMode` for automatic detection (Server first), or force `server` or `console`. Omit `contextPath` unless a custom prefix is required. Check the selected `apiMode` and `version` in the response or `connector_status`.
+
 `nacos_list_namespaces` lists namespace IDs, names, and counts. `nacos_list_and_count_data_ids` lists all data IDs and counts for exactly one namespace and group. Use namespace IDs, not display names; empty string or `public` selects public.
 
 `nacos_publish_config` creates or replaces an entire document without converting it. Read and retain any content that must survive. Use `convert_config` only when conversion is needed, and supply explicit formats if runtime provider defaults differ from the YAML conversion defaults. Properties values remain strings; conflicting paths and lossy conversions are rejected. Equal formats validate and retain original content.

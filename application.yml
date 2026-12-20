@@ -57,7 +57,8 @@ omni:
     nacos:
       enabled: false
       server-addr: ${NACOS_SERVER_ADDR:}
-      context-path: /nacos
+      api-mode: auto
+      # context-path: /nacos  # Override only for custom deployments
       username: ${NACOS_USERNAME:}
       password: ${NACOS_PASSWORD:}
       namespace: ""
