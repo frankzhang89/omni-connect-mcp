@@ -1,5 +1,11 @@
 # Release Notes
 
+## v0.5.1
+
+- Connect through the Nacos 3.x Console API or the Server API. Nacos 2.x uses shared endpoints. Automatic detection tries Server first and falls back to Console when endpoints are missing or access is denied.
+- Set `apiMode` on `nacos_connect` or `api-mode` in YAML to `auto`, `server` or `console`. Omit the context path to use the default for each API. Connection status reports the selected mode and version.
+- Startup now validates namespace discovery. Grant namespace list access before enabling startup activation. Failed runtime connections preserve the active connection, and publications are never replayed automatically.
+
 ## v0.5.0
 
 - Connect to Apollo with Meta, Portal, or both. With both configured, each published read tries Meta first and falls back to Portal on any read failure, including authorization errors. If both fail, the error includes both causes.

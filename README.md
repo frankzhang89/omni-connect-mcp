@@ -2,7 +2,7 @@
 
 One MCP server for Apollo, Nacos, relational databases, standalone Redis, RabbitMQ, and Kafka. It runs from one executable JAR with one external `application.yml` and supports both stdio and Streamable HTTP.
 
-The current version is [v0.5.0](RELEASE_NOTES.md#v050). See the [Release Notes](RELEASE_NOTES.md) for version history. Record post-release changes under `Unreleased`.
+The current version is [v0.5.1](RELEASE_NOTES.md#v051). See the [Release Notes](RELEASE_NOTES.md) for version history. Record post-release changes under `Unreleased`.
 
 - Apollo supports Meta alone, Portal alone, or both with automatic fallback. Portals that permit anonymous access support credential-free reads.
 - Apollo configuration items can be read, created, edited, and deleted through Portal sign-in or OpenAPI Token authentication. Create and delete save drafts by default.
@@ -113,7 +113,7 @@ spring:
     mcp:
       server:
         name: omni-connect-mcp
-        version: 0.5.0
+        version: 0.5.1
         stdio: false
         protocol: STREAMABLE
         type: SYNC

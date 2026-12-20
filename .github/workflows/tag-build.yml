@@ -39,6 +39,10 @@ jobs:
           RELEASE_VERSION: ${{ github.ref_name }}
         run: |
           python3 scripts/extract_release_notes.py "$RELEASE_VERSION" --output "$RUNNER_TEMP/release-notes.md"
+          grep -Fxq "        version: ${RELEASE_VERSION#v}" application.yml || {
+            echo "::error::MCP server version in application.yml must match the release tag"
+            exit 1
+          }
           cat "$RUNNER_TEMP/release-notes.md" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Build and run all tests
@@ -87,6 +91,7 @@ jobs:
           jq -e --arg tag "$RELEASE_VERSION" '
             .tag_name == $tag and .draft == false and .published_at != null
           ' "$RUNNER_TEMP/release.json"
+          jq -r '"[View GitHub Release](\(.html_url))"' "$RUNNER_TEMP/release.json" >> "$GITHUB_STEP_SUMMARY"
           for suffix in windows.zip linux.tar.gz; do
             file="omni-connect-mcp-$RELEASE_VERSION-$suffix"
             size=$(stat -c %s "target/dist/$file")
