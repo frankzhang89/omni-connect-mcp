@@ -88,7 +88,7 @@ class DatabaseMcpIntegrationTest {
                             .body()
                             .path("result")
                             .path("tools");
-            assertEquals(21, tools.size());
+            assertEquals(22, tools.size());
             JsonNode switchTool = null;
             for (JsonNode tool : tools) {
                 assertNotEquals("db_execute_permission", tool.path("name").asString());

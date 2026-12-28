@@ -66,7 +66,7 @@ class MqMcpOfflineTest {
                                         "--spring.config.location=file:../application.yml");
                 var first = RuntimeConnectionsTest.client(context);
                 var second = RuntimeConnectionsTest.client(context)) {
-            assertEquals(8, RuntimeConnectionsTest.names(first).size());
+            assertEquals(9, RuntimeConnectionsTest.names(first).size());
             RuntimeConnectionsTest.call(
                     first,
                     "rabbitmq_connect",
@@ -80,7 +80,7 @@ class MqMcpOfflineTest {
             RuntimeConnectionsTest.call(
                     first, "kafka_connect", Map.of("bootstrapServers", "unused:9092"));
             var tools = second.listTools().tools();
-            assertEquals(23, tools.size());
+            assertEquals(24, tools.size());
             assertEquals(
                     17,
                     tools.stream()
@@ -123,7 +123,7 @@ class MqMcpOfflineTest {
             RuntimeConnectionsTest.call(
                     first, "redis_connect", Map.of("host", "127.0.0.1", "port", redis.port()));
             var allTools = RuntimeConnectionsTest.names(second);
-            assertEquals(46, allTools.size());
+            assertEquals(47, allTools.size());
             assertTrue(allTools.contains("apollo_list_app_ids"));
 
         } finally {

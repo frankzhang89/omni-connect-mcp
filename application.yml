@@ -6,7 +6,7 @@ spring:
     mcp:
       server:
         name: omni-connect-mcp
-        version: 0.5.1
+        version: 1.0.0
         stdio: false
         protocol: STREAMABLE
         type: SYNC
@@ -104,6 +104,35 @@ omni:
       max-scan-count: 100
       max-items: 100
       max-value-chars: 4000
+  mongodb:
+    enabled: false
+    connection:
+      # A non-empty URI replaces all separate connection fields.
+      uri: ${MONGODB_URI:}
+      host: ${MONGODB_HOST:localhost}
+      port: ${MONGODB_PORT:27017}
+      username: ${MONGODB_USERNAME:}
+      password: ${MONGODB_PASSWORD:}
+      auth-source: ${MONGODB_AUTH_SOURCE:admin}
+      database: ${MONGODB_DATABASE:test}
+    timeout:
+      connect: 5s
+      read: 30s
+      server-selection: 5s
+      operation: 30s
+    limits:
+      default-limit: 20
+      max-limit: 200
+      max-batch-size: 100
+      max-result-bytes: 1048576
+    write:
+      enabled: true
+      allow-full-update: false
+      allow-full-delete: false
+      allow-drop-database: false
+      allow-drop-collection: false
+      allow-drop-index: true
+      allow-drop-all-indexes: false
   rabbitmq:
     enabled: false
     connection:

@@ -1,8 +1,11 @@
 package xyz.fz.omni.app;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+
 import io.modelcontextprotocol.server.McpServerFeatures.SyncToolSpecification;
 import io.modelcontextprotocol.server.McpSyncServer;
 
+import org.springframework.ai.util.JacksonUtils;
 import org.springframework.boot.*;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
@@ -11,6 +14,10 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.event.EventListener;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
+
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.SerializationFeature;
+import tools.jackson.databind.json.JsonMapper;
 
 import xyz.fz.omni.config.ConfigConnectorModule;
 import xyz.fz.omni.core.*;
@@ -34,6 +41,21 @@ public class OmniConnectApplication {
         app.setBannerMode(Banner.Mode.OFF);
         app.addListeners(new LauncherLifecycleListener());
         app.run(args);
+    }
+
+    // Keep Spring AI's protocol defaults, but preserve null entries in document maps.
+    // Dropping them during request conversion changes filters, updates and $group expressions.
+    @Bean(name = "mcpServerJsonMapper", defaultCandidate = false)
+    JsonMapper mcpServerJsonMapper() {
+        return JsonMapper.builder()
+                .enable(DeserializationFeature.ACCEPT_EMPTY_STRING_AS_NULL_OBJECT)
+                .disable(SerializationFeature.FAIL_ON_EMPTY_BEANS)
+                .addModules(JacksonUtils.instantiateAvailableModules())
+                .changeDefaultPropertyInclusion(
+                        inclusion ->
+                                JsonInclude.Value.construct(
+                                        JsonInclude.Include.NON_NULL, JsonInclude.Include.ALWAYS))
+                .build();
     }
 
     @Bean

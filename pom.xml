@@ -9,7 +9,7 @@
     </parent>
     <groupId>xyz.fz</groupId>
     <artifactId>omni-connect-mcp</artifactId>
-    <version>0.5.1</version>
+    <version>1.0.0</version>
     <packaging>pom</packaging>
     <name>omni-connect-mcp</name>
     <properties>
@@ -28,6 +28,7 @@
         <module>omni-connect-config</module>
         <module>omni-connect-jdbc</module>
         <module>omni-connect-redis</module>
+        <module>omni-connect-mongodb</module>
         <module>omni-connect-rabbitmq</module>
         <module>omni-connect-kafka</module>
         <module>omni-connect-app</module>

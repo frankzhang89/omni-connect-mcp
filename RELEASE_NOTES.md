@@ -1,5 +1,10 @@
 # Release Notes
 
+## v1.0.0
+
+- Add MongoDB activation through YAML or `mongo_connect`, with isolated connection generations and 21 dynamically registered tools for BSON documents, collections, databases, indexes and read-only aggregation.
+- Preserve explicit null entries in MCP document maps across HTTP and stdio. The default tool list now contains nine tools.
+
 ## v0.5.1
 
 - Connect through the Nacos 3.x Console API or the Server API. Nacos 2.x uses shared endpoints. Automatic detection tries Server first and falls back to Console when endpoints are missing or access is denied.

@@ -4,7 +4,7 @@
     <parent>
         <groupId>xyz.fz</groupId>
         <artifactId>omni-connect-mcp</artifactId>
-        <version>0.5.1</version>
+        <version>1.0.0</version>
     </parent>
     <artifactId>omni-connect-app</artifactId>
     <dependencies>
@@ -36,6 +36,11 @@
         <dependency>
             <groupId>xyz.fz</groupId>
             <artifactId>omni-connect-redis</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>xyz.fz</groupId>
+            <artifactId>omni-connect-mongodb</artifactId>
             <version>${project.version}</version>
         </dependency>
         <dependency>

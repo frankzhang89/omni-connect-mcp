@@ -90,9 +90,9 @@ class KafkaBrokerTest {
                         "--omni.kafka.limits.preview-bytes=64", "--omni.kafka.limits.max-response-bytes=2000");
                         var first = RuntimeConnectionsTest.client(context);
                         var second = RuntimeConnectionsTest.client(context)) {
-                    assertEquals(8, RuntimeConnectionsTest.names(first).size());
+                    assertEquals(9, RuntimeConnectionsTest.names(first).size());
                     call(first, "kafka_connect", Map.of("bootstrapServers", bootstrap));
-                    assertEquals(15, RuntimeConnectionsTest.names(second).size());
+                    assertEquals(16, RuntimeConnectionsTest.names(second).size());
                     metadataAndReads(first, admin, timestamp);
                     consumption(first, admin);
                     activeGroupAndRebalance(first, admin);
@@ -106,7 +106,7 @@ class KafkaBrokerTest {
                         "--spring.config.location=file:../application.yml", "--omni.kafka.enabled=true",
                         "--omni.kafka.connection.bootstrap-servers=" + bootstrap);
                         var client = RuntimeConnectionsTest.client(context)) {
-                    assertEquals(15, RuntimeConnectionsTest.names(client).size());
+                    assertEquals(16, RuntimeConnectionsTest.names(client).size());
                     call(client, "kafka_inspect_topic", Map.of("topic", main));
                     passed("YAML startup activation");
                 }

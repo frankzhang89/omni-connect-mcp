@@ -29,7 +29,7 @@ def main():
             return json.loads(result['content'][0]['text'])
 
         call('kafka_connect', bootstrapServers=os.environ.get('KAFKA_BOOTSTRAP_SERVERS', 'localhost:9092'))
-        assert len(child.rpc('tools/list', {})['tools']) == 15
+        assert len(child.rpc('tools/list', {})['tools']) == 16
         sent = call('kafka_publish_record', topic=topic, payload='stdio acceptance', key='stdio', partition=0)
         assert sent['outcome'] == 'CONFIRMED'
         read = call('kafka_read_records', topic=topic, partition=0, start='offset', offset=sent['offset'], count=1)

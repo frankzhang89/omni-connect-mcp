@@ -60,6 +60,14 @@ Keep transactions short: active, idle, lifetime, statement, and result limits ap
 `redis_connect` replaces the Redis host/credentials/database generation. Failed PING keeps the old generation. Reconfiguration never inherits credentials from the previous server. Reads and writes respect YAML item/value limits.
 
 
+## MongoDB
+
+Use `mongo_connect` with a URI alone or separate fields. Refresh tools after activation. Reconnection retires the previous client after in-flight calls finish. A failed connection preserves the previous client. `mongo_select_db` changes the process-wide default within one generation. Pass `database` per call to keep a multi-step workflow on a specific database. Check the returned database before writes.
+
+Use `mongo_list_collections` and `mongo_inspect_collection` before querying unfamiliar data. Samples can contain sensitive fields and do not establish a schema. Preserve canonical Extended JSON types in filters and updates. Explicit null differs from an absent field. Use a projection and a stable sort when paging. Aggregation accepts read-only stages only.
+
+Preview a write filter with `mongo_find` and `mongo_count`. Prefer `mongo_update` with field operators for partial edits. `mongo_replace` removes omitted fields. Check matched, modified, upserted and deleted counts or IDs. A bulk error can leave earlier inserts committed. Inspect `insertedCount` and error indices, then verify the target before retrying. Do not repeat an uncertain write automatically. Confirm destructive operations with the operator. Never relax YAML write controls to bypass a rejected call.
+
 ## RabbitMQ and Kafka
 
 Activate using `rabbitmq_connect` / `kafka_connect`, then refresh tools. RabbitMQ AMQP

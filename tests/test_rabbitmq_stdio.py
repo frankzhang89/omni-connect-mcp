@@ -51,14 +51,14 @@ def main():
 
         call('rabbitmq_connect', managementUrl=base, username=user, password=password,
             virtualHost=vhost, amqpAddresses=os.environ['RABBITMQ_AMQP_ADDRESSES'])
-        assert len(child.rpc('tools/list', {})['tools']) == 16
+        assert len(child.rpc('tools/list', {})['tools']) == 17
         assert call('rabbitmq_publish_message', exchange='', routingKey='acceptance', payload='stdio acceptance')['outcome'] == 'CONFIRMED'
         sample = call('rabbitmq_sample_messages', queue='acceptance', count=1)
         assert sample['requeued'] and sample['messages'][0]['payload'] == 'stdio acceptance'
         consumed = call('rabbitmq_consume_messages', queue='acceptance', count=1, maxWaitMs=1000)
         assert consumed['ackSent'] == 1 and consumed['ackStatus'] == 'SENT'
         child.finish()
-        print('PASS stdio: connect, refresh 16 tools, publish confirm, sample requeue, ACK consume, EOF shutdown')
+        print('PASS stdio: connect, refresh 17 tools, publish confirm, sample requeue, ACK consume, EOF shutdown')
     finally:
         if child:
             child.cleanup()

@@ -460,7 +460,7 @@ class RuntimeConnectionsTest {
                 var context = start();
                 var first = client(context);
                 var second = client(context)) {
-            assertEquals(8, names(first).size());
+            assertEquals(9, names(first).size());
             assertFalse(names(first).contains("db_query"));
             assertFalse(names(first).contains("apollo_list_app_ids"));
             call(first, "convert_config", Map.of("content", "answer=42"));
@@ -511,7 +511,7 @@ class RuntimeConnectionsTest {
                     first,
                     "db_switch_datasource",
                     Map.of("jdbcUrl", url, "username", "sa", "password", ""));
-            assertEquals(24, names(second).size());
+            assertEquals(25, names(second).size());
             call(first, "db_execute_ddl", Map.of("sql", "CREATE TABLE omni_sample(id INT)"));
             var begin = call(first, "db_execute", Map.of("sql", "BEGIN"));
             String tx = begin.path("transactionId").asString();
@@ -537,7 +537,7 @@ class RuntimeConnectionsTest {
                 rs.next();
                 assertEquals(1, rs.getInt(1));
             }
-            assertEquals(24, names(first).size());
+            assertEquals(25, names(first).size());
             assertTrue(
                     call(first, "connector_status", Map.of())
                             .path("jdbc")
@@ -546,7 +546,7 @@ class RuntimeConnectionsTest {
         }
         try (var context = start();
                 var fresh = client(context)) {
-            assertEquals(8, names(fresh).size());
+            assertEquals(9, names(fresh).size());
         }
     }
 
@@ -560,7 +560,7 @@ class RuntimeConnectionsTest {
                                 "--omni.config.nacos.username=user",
                                 "--omni.config.nacos.password=password");
                 var client = client(context)) {
-            assertEquals(12, names(client).size());
+            assertEquals(13, names(client).size());
             assertFalse(names(client).contains("apollo_read_config"));
             call(client, "nacos_list_namespaces", Map.of());
         }
@@ -589,7 +589,7 @@ class RuntimeConnectionsTest {
                             "password",
                             ""));
             call(client, "redis_connect", Map.of("host", "127.0.0.1", "port", redis.port()));
-            assertEquals(31, names(client).size());
+            assertEquals(32, names(client).size());
             call(
                     client,
                     "redis_write_key",
@@ -613,7 +613,7 @@ class RuntimeConnectionsTest {
                     client,
                     "redis_connect",
                     Map.of("host", "127.0.0.1", "port", redis.port(), "database", 1));
-            assertEquals(31, names(client).size());
+            assertEquals(32, names(client).size());
             assertFalse(
                     call(client, "redis_inspect_key", Map.of("key", "greeting"))
                             .path("exists")

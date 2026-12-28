@@ -1,8 +1,8 @@
 # Omni Connect MCP
 
-One MCP server for Apollo, Nacos, relational databases, standalone Redis, RabbitMQ, and Kafka. It runs from one executable JAR with one external `application.yml` and supports both stdio and Streamable HTTP.
+One MCP server for Apollo, Nacos, relational databases, standalone Redis, MongoDB, RabbitMQ, and Kafka. It runs from one executable JAR with one external `application.yml` and supports both stdio and Streamable HTTP.
 
-The current version is [v0.5.1](RELEASE_NOTES.md#v051). See the [Release Notes](RELEASE_NOTES.md) for version history. Record post-release changes under `Unreleased`.
+The current version is [v1.0.0](RELEASE_NOTES.md#v100). See the [Release Notes](RELEASE_NOTES.md) for version history. Record post-release changes under `Unreleased`.
 
 - Apollo supports Meta alone, Portal alone, or both with automatic fallback. Portals that permit anonymous access support credential-free reads.
 - Apollo configuration items can be read, created, edited, and deleted through Portal sign-in or OpenAPI Token authentication. Create and delete save drafts by default.
@@ -15,6 +15,7 @@ The current version is [v0.5.1](RELEASE_NOTES.md#v051). See the [Release Notes](
 | Nacos | Discover namespaces and configuration IDs; read, create, and replace complete configuration documents. Detects Nacos 1.x/2.x/3.x once per connection and selects version-specific APIs. |
 | JDBC | Connect to MySQL, PostgreSQL, Oracle, SQL Server, and StarRocks; inspect metadata; query data; execute DML and DDL; manage explicit transactions and switch databases at runtime. |
 | Redis | Connect to standalone Redis; scan keys; inspect type, TTL, and size; read and write string, list, set, hash, and sorted-set values; manage expiry and logical database selection. |
+| MongoDB | Manage databases, collections and indexes, query and modify BSON documents, inspect plans and run read-only aggregations. |
 | RabbitMQ | Inspect queues, bindings, consumers and Channel Unack; sample Ready messages; publish and ACK-consume bounded messages. |
 | Kafka | Inspect topics, partitions, consumer groups and lag; observe records without commits; publish and simulate bounded group consumption. |
 | Configuration conversion | Convert properties and YAML offline, without connecting to a configuration server. |
@@ -113,7 +114,7 @@ spring:
     mcp:
       server:
         name: omni-connect-mcp
-        version: 0.5.1
+        version: 1.0.0
         stdio: false
         protocol: STREAMABLE
         type: SYNC
@@ -211,6 +212,35 @@ omni:
       max-scan-count: 100
       max-items: 100
       max-value-chars: 4000
+  mongodb:
+    enabled: false
+    connection:
+      # A non-empty URI replaces all separate connection fields.
+      uri: ${MONGODB_URI:}
+      host: ${MONGODB_HOST:localhost}
+      port: ${MONGODB_PORT:27017}
+      username: ${MONGODB_USERNAME:}
+      password: ${MONGODB_PASSWORD:}
+      auth-source: ${MONGODB_AUTH_SOURCE:admin}
+      database: ${MONGODB_DATABASE:test}
+    timeout:
+      connect: 5s
+      read: 30s
+      server-selection: 5s
+      operation: 30s
+    limits:
+      default-limit: 20
+      max-limit: 200
+      max-batch-size: 100
+      max-result-bytes: 1048576
+    write:
+      enabled: true
+      allow-full-update: false
+      allow-full-delete: false
+      allow-drop-database: false
+      allow-drop-collection: false
+      allow-drop-index: true
+      allow-drop-all-indexes: false
   rabbitmq:
     enabled: false
     connection:
@@ -264,21 +294,22 @@ omni:
 | `omni.jdbc.switch` | Candidate connection and validation timeouts in seconds. |
 | `omni.jdbc.write` | `allow-ddl` defaults to `true`. Set `allow-permissions: true` for account and permission management, or `allow-raw-sql: true` for raw SQL execution. These switches are independent. |
 | `omni.jdbc.transaction` | Idle/lifetime/script timeouts in seconds, concurrent transaction limit, and SQL/statement limits. |
+| `omni.mongodb` | Set `enabled: true` to validate and activate at startup. Use `connection.uri` or separate fields. See [MongoDB](#mongodb) for limits and write controls. |
 | `omni.redis` | Set `enabled: true` with `connection.host`, `port`, optional credentials, and `database` for startup activation. Keep host and port separate. `limits` bounds database indices, scans, returned items, and value length. |
 | `omni.rabbitmq` | Set `enabled: true` with the Management URL, credentials, and virtual host for startup activation. Set `connection.amqp.addresses` to enable publishing and ACK consumption. |
 | `omni.kafka` | Set `enabled: true` with `connection.bootstrap-servers` for startup activation. Use `PLAINTEXT` or `SASL_PLAINTEXT` with PLAIN credentials. |
 
 For example, a MySQL URL is `jdbc:mysql://mysql.example.com:3306/example?useUnicode=true&characterEncoding=UTF-8&serverTimezone=UTC`. Set `JDBC_URL`, `JDBC_USERNAME`, and `JDBC_PASSWORD`, then change `omni.jdbc.enabled` to `true` to connect at startup.
 
-All six connectors are disabled in the example YAML. Their `enabled` flags control startup activation, not whether an agent may connect later. JDBC validates its configured connection during startup; Nacos detects its server version during startup activation; Apollo and Redis initialize without a startup connectivity probe. Runtime connection tools validate their candidate before replacing the active connection.
+All seven connectors are disabled in the example YAML. Their `enabled` flags control startup activation, not whether an agent may connect later. JDBC and MongoDB validate their configured connections during startup; Nacos detects its server version during startup activation; Apollo and Redis initialize without a startup connectivity probe. Runtime connection tools validate their candidate before replacing the active connection.
 
 ## Connection lifecycle and tool discovery
 
-With all six connectors active, `tools/list` reports **46 tools** by default. The `omni.jdbc.write` settings `allow-permissions: true` and `allow-raw-sql: true` register `db_execute_permission` and `db_execute_rawsql`, respectively. Enabling either setting brings the total to **47 tools**. Enabling both brings it to **48 tools**.
+With all seven connectors active, `tools/list` reports **68 tools** by default. The `omni.jdbc.write` settings `allow-permissions: true` and `allow-raw-sql: true` register `db_execute_permission` and `db_execute_rawsql`, respectively. Enabling either setting brings the total to **69 tools**. Enabling both brings it to **70 tools**.
 
-With every connector disabled, these eight remain available:
+With every connector disabled, these nine remain available:
 
-`connector_status`, `apollo_connect`, `nacos_connect`, `db_switch_datasource`, `redis_connect`, `rabbitmq_connect`, and `kafka_connect`, plus the offline `convert_config` tool.
+`connector_status`, `apollo_connect`, `nacos_connect`, `db_switch_datasource`, `redis_connect`, `mongo_connect`, `rabbitmq_connect`, and `kafka_connect`, plus the offline `convert_config` tool.
 
 1. Call `connector_status` to inspect active connectors.
 2. Activate the required connector using its connection tool and your connection parameters.
@@ -397,6 +428,44 @@ The response includes `datasourceId`, `results`, and `resultsTruncated`. Query r
 | `redis_select_db` | Required: `db`. | Changes the Redis logical database for all sessions in this process. |
 
 Lists append to the tail, sets add members, hashes merge fields, and sorted sets add/update member scores. Supply a positive `ttlSeconds` to `redis_write_key` to set expiry. Keep the logical database stable during a multi-page scan. Redis Cluster and Sentinel connection modes are not provided.
+
+### MongoDB
+
+Only `mongo_connect` is visible before activation. Supply `uri` alone (for example `mongodb://localhost:27017/test`) or use `host` with optional `port` (27017), `username`, `password`, `authSource` (admin) and `database` (test). With a URI, specify the appropriate authentication database in the URI. YAML `connection.uri` takes precedence over separate fields. Use a least-privilege account.
+
+Startup and runtime activation probe the candidate with ping and authorized collection discovery. A successful probe does not guarantee access to every collection. Each generation owns a Spring Data MongoDB database factory and a synchronous driver client. Replacement waits for in-flight calls to finish, swaps the target and closes the old client. A failed probe leaves the previous generation and its selection intact. Write retries are disabled and unacknowledged writes are rejected.
+
+Refresh `tools/list` to discover the following 21 tools. Each database-scoped call accepts an optional `database` override unless explicitly required. Omitting it captures the process-wide selection once per call. Selecting a database does not create it or replace the client.
+
+| Tool | Parameters and behavior |
+| --- | --- |
+| `mongo_list_databases` | List authorized databases and their sizes. |
+| `mongo_select_db` | Require `database`. Probe before changing the shared default. |
+| `mongo_inspect_database` | Get database statistics and the server version when available. |
+| `mongo_drop_database` | Require `database` and matching `confirm`. Disabled by default. |
+| `mongo_list_collections` | List authorized collection names. |
+| `mongo_inspect_collection` | Get statistics for `collection`. Optional `sampleSize` returns documents and inferred top-level types. |
+| `mongo_create_collection` | Create `collection`. |
+| `mongo_rename_collection` | Rename `collection` to `newName` within the database. Existing targets are protected. |
+| `mongo_drop_collection` | Require `collection` and matching `confirm`. Disabled by default. |
+| `mongo_insert` | Supply `collection` and an ordered `documents` array of 1–100 items by default. Check inserted IDs or partial failure details. |
+| `mongo_find` | Supply `collection`. Optional `filter`, `projection`, `sort`, `skip`, `limit` and index key document `hint`. Use `limit: 1` for a single match. |
+| `mongo_count` | Count documents in `collection` with optional `filter`. Use `estimated: true` only without a filter. |
+| `mongo_distinct` | Supply `collection` and `field`. Optional `filter` and `limit`. |
+| `mongo_update` | Require `collection`, `filter` and an operator document `update`. Optional `many`, `upsert`, `arrayFilters` and `confirmAll`. |
+| `mongo_replace` | Replace one match using `collection`, `filter`, `replacement` and optional `upsert`. Omitted fields are removed. |
+| `mongo_delete` | Require `collection` and `filter`. Optional `many` and `confirmAll`. |
+| `mongo_list_indexes` | Get index definitions for `collection`. |
+| `mongo_create_index` | Supply `collection` and ordered `keys`. Optional `indexName`, `unique`, `sparse`, `partialFilterExpression`, `expireAfterSeconds`. TTL indexes can delete existing data. |
+| `mongo_drop_index` | Supply `collection` and `indexName`. A wildcard requires both index drop flags and `confirm` equal to the collection name. |
+| `mongo_explain` | Use the find parameters to run an execution statistics plan. |
+| `mongo_aggregate` | Supply `collection`, a read-only `pipeline` array and optional `limit`. Nested `$out`, `$merge` and JavaScript are rejected. |
+
+Use JSON objects with [MongoDB Extended JSON](https://www.mongodb.com/docs/manual/reference/mongodb-extended-json/) for typed BSON values. Results preserve canonical BSON types including numeric widths, ObjectId, dates, Decimal128 and binary subtypes. Plain strings stay strings. Shell code, raw commands, user management and server administration are outside the connector's scope.
+
+Find, distinct and aggregate default to 20 items with a maximum of 200. Lists use the maximum. Check `truncated` and use a stable sort and pagination for large queries. The output limit does not bound server work. A result over 1 MiB fails by default. Reduce the limit or project fewer fields. The operation timeout defaults to 30 seconds.
+
+Set `omni.mongodb.write.enabled: false` for read-only use. Write switches are checked at invocation, so the tool list stays stable. Database and collection drops require their respective YAML switches. Named index drops are enabled by default. Updates and deletes affect one match unless `many: true`. Use a positive field condition such as equality, a range or a list of values in every alternative. Unrestricted filters (including empty, negation-only or regex-only filters) require `many: true`, `confirmAll: true` and `allow-full-update` or `allow-full-delete`. This checks filter structure. A qualifying filter can still match every document. Preview the count before a multi-write.
 
 ### RabbitMQ
 
@@ -619,6 +688,30 @@ Read back a value, check its TTL, or scan the example keys:
 {"name":"redis_scan_keys","arguments":{"pattern":"example:*","cursor":"0","count":100}}
 ```
 
+### MongoDB: connect, insert and query typed data
+
+```json
+{"name":"mongo_connect","arguments":{"host":"localhost","database":"demo","authSource":"admin","username":"<username>","password":"<password>"}}
+```
+
+Refresh tools, then use a disposable collection for the write examples.
+
+```json
+{"name":"mongo_insert","arguments":{"collection":"orders","documents":[{"orderId":"demo-1","amount":{"$numberDecimal":"19.90"},"createdAt":{"$date":"2026-01-01T00:00:00Z"},"tags":["new"],"note":null}]}}
+```
+
+```json
+{"name":"mongo_update","arguments":{"collection":"orders","filter":{"orderId":"demo-1"},"update":{"$addToSet":{"tags":"reviewed"},"$inc":{"revision":1}}}}
+```
+
+```json
+{"name":"mongo_find","arguments":{"collection":"orders","filter":{"orderId":"demo-1"},"sort":{"_id":1},"limit":1}}
+```
+
+```json
+{"name":"mongo_aggregate","arguments":{"collection":"orders","pipeline":[{"$group":{"_id":null,"total":{"$sum":"$amount"}}}]}}
+```
+
 ### RabbitMQ: connect, inspect, then publish
 
 ```json
@@ -675,3 +768,5 @@ mvn clean package '-Dbase.export.path={yourExpectedPath}'
 The default export is `target/release/omni-connect-mcp/omni-connect-mcp.jar`. Replace `{yourExpectedPath}` with your desired absolute output directory; the second command exports the JAR to `{yourExpectedPath}/omni-connect-mcp/omni-connect-mcp.jar`. Maven exports only the runnable JAR. Copy the example YAML and required platform launchers separately when assembling a deployment from a local build. Intermediate artifacts remain in module `target/` directories.
 
 Tests are skipped by default. Run `mvn clean verify -DskipTests=false` to execute them and `python tests/test_release.py` with `JAVA_HOME` set to JDK 25 to exercise the packaged JAR and launchers.
+
+For opt-in MongoDB tests, set `OMNI_MONGODB_ACCEPTANCE=true`, `MONGODB_USERNAME` and `MONGODB_PASSWORD` in the test environment. Use a local MongoDB at `localhost:27017` with authentication against `admin`. Run `mvn verify -DskipTests=false` for HTTP coverage, then `python tests/test_mongodb_stdio.py` for the staged JAR. The stdio test requires permission to create and drop a randomly named `omni_test_*` database. It cleans up in a finally block.

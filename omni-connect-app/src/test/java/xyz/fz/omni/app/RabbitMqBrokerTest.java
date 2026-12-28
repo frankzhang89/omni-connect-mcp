@@ -90,9 +90,9 @@ class RabbitMqBrokerTest {
                 channel.queueDeclare(queue, false, false, false, Map.of());
                 channel.exchangeDeclare(exchange, "direct", false);
                 channel.queueBind(queue, exchange, "acceptance");
-                assertEquals(8, RuntimeConnectionsTest.names(first).size());
+                assertEquals(9, RuntimeConnectionsTest.names(first).size());
                 call(first, "rabbitmq_connect", connectArgs(false));
-                assertEquals(16, RuntimeConnectionsTest.names(second).size());
+                assertEquals(17, RuntimeConnectionsTest.names(second).size());
                 error(second, "rabbitmq_publish_message", Map.of("exchange", "", "routingKey", queue, "payload", "x"), "CAPABILITY_NOT_CONFIGURED");
                 call(first, "rabbitmq_connect", connectArgs(true));
                 var bad = connectArgs(false); bad.put("password", UUID.randomUUID().toString());
@@ -171,7 +171,7 @@ class RabbitMqBrokerTest {
                     "--spring.config.location=file:../application.yml", "--omni.rabbitmq.enabled=true",
                     "--omni.rabbitmq.connection.virtual-host=" + vhost);
                     var client = RuntimeConnectionsTest.client(context)) {
-                assertEquals(16, RuntimeConnectionsTest.names(client).size());
+                assertEquals(17, RuntimeConnectionsTest.names(client).size());
                 call(client, "rabbitmq_inspect_queue", Map.of("queue", "acceptance / encoded"));
                 passed("YAML startup activation");
             }
